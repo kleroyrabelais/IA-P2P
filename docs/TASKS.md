@@ -1,7 +1,7 @@
 # Tableau des tâches
 
 Statuts : `À FAIRE` · `EN COURS (IA)` · `FAIT` · `BLOQUÉ (raison)`.
-Niveaux : **H** = Claude · **M** = Gemini / ChatGPT · **L** = Qwen local / tous. Voir `AGENTS.md`.
+Niveaux : **H** = Fable 5.2 → Gemini 4 Neon → GPT 6.2 Astra → Opus 5.5 · **M** = Opus 5.5 → GPT 6.2 Sol → Gemini 4 Argon · **L** = GPT 6.1 Terra → Gemini 4 Hydrogen → Sonnet 5.5 → local. Voir `AGENTS.md` §3.
 Lots de travail (WP) : CDC Annexe E.2.
 
 ## Partie 1 — Fondations Phase 0 / début Phase 1 (cœur Python)

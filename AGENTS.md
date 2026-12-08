@@ -1,7 +1,7 @@
 # AGENTS.md — Règles pour les IA qui travaillent sur ce dépôt
 
-Plusieurs assistants travaillent en parallèle sur ce projet : Claude (Claude Code), Gemini (Antigravity),
-ChatGPT, Qwen local (et d'autres plus tard). Ce fichier est la règle commune. Lisez-le **avant** toute tâche.
+Plusieurs assistants travaillent en parallèle sur ce projet : Claude (Fable, Opus, Sonnet), Gemini (Neon, Carbon,
+Argon, Hydrogen), GPT (Astra, Sol, Terra), un modèle local (et d'autres plus tard). Ce fichier est la règle commune. Lisez-le **avant** toute tâche.
 
 ## 1. Source de vérité
 
@@ -23,11 +23,22 @@ ChatGPT, Qwen local (et d'autres plus tard). Ce fichier est la règle commune. L
 
 ## 3. Répartition par difficulté
 
-| Niveau | Qui | Exemples |
+Ordre de priorité : la première IA disponible de la liste prend la tâche.
+
+| Niveau | Qui (par ordre de priorité) | Exemples |
 | --- | --- | --- |
-| **H** (difficile) | Claude | Moteur, équivalence de coupure, protocole binaire, sécurité, KV, spéculation, architecture |
-| **M** (moyen) | Gemini / ChatGPT | Nouvelles fonctions bien spécifiées, CLI, benchmarks, schémas OpenAPI, agent Rust guidé |
-| **L** (simple) | Qwen local / tout le monde | Tests supplémentaires, docs, traductions FR/EN, vecteurs de conformité, nettoyage, typos |
+| **H** (difficile) | Fable 5.2 (Anthropic) → Gemini 4 Neon → GPT 6.2 Astra → Opus 5.5 (effort élevé, **après** les tâches M) | Moteur, équivalence de coupure, protocole binaire, sécurité, KV, spéculation, architecture |
+| **M** (moyen) | Opus 5.5 → GPT 6.2 Sol → Gemini 4 Argon | Nouvelles fonctions bien spécifiées, CLI, benchmarks, schémas OpenAPI, agent Rust guidé |
+| **L** (simple) | GPT 6.1 Terra → Gemini 4 Hydrogen → Sonnet 5.5 → modèle IA local (effort max) | Tests supplémentaires, docs, traductions FR/EN, vecteurs de conformité, nettoyage, typos |
+
+Délégation par fournisseur (l'IA « H » d'un fournisseur peut confier des sous-tâches à ses modèles plus légers) :
+
+| Fournisseur | H (prioritaire) | M (effort élevé) | L (effort bas) |
+| --- | --- | --- | --- |
+| Anthropic | Opus 5.5 | Sonnet 5.5 | Sonnet 5.5 |
+| OpenAI | GPT 6.2 Astra | GPT 6.2 Sol | GPT 6.1 Terra |
+| Google | Gemini 4 Neon / Carbon | Gemini 4 Argon | Gemini 4 Hydrogen |
+| Local | — | — | modèle local (effort max), **L uniquement** |
 
 Une IA qui bloque sur une tâche M/L la repasse en `À FAIRE` avec une note plutôt que de deviner.
 
