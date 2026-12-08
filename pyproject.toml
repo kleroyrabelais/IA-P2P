@@ -11,7 +11,10 @@ dependencies = ["numpy>=1.26", "torch>=2.4", "jsonschema>=4.20", "cryptography>=
 
 [project.optional-dependencies]
 weights = ["safetensors>=0.5,<1"]
-dev = ["pytest>=8", "openapi-spec-validator>=0.7,<0.9"]
+dev = ["pytest>=8", "openapi-spec-validator>=0.7,<0.9", "p2pinfer[weights]"]
+
+[project.scripts]
+partitioner = "p2pinfer.partitioner:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
