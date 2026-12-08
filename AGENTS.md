@@ -1,0 +1,44 @@
+# AGENTS.md — Règles pour les IA qui travaillent sur ce dépôt
+
+Plusieurs assistants travaillent en parallèle sur ce projet : Claude (Claude Code), Gemini (Antigravity),
+ChatGPT, Qwen local (et d'autres plus tard). Ce fichier est la règle commune. Lisez-le **avant** toute tâche.
+
+## 1. Source de vérité
+
+- Spécification : `docs/cahier-des-charges-v8.md` (CDC v8). Les sections citées (§x.y) renvoient à ce fichier.
+- Tâches : `docs/TASKS.md`. Une tâche = un identifiant `T-xxx`, un niveau de difficulté, un assigné.
+- Décisions : `docs/adr/` (fiches courtes, §1.5 « Traçabilité des décisions »).
+
+## 2. Workflow Git (obligatoire)
+
+1. `git fetch origin && git pull --rebase origin main` **avant** de commencer et **après chaque étape**.
+2. Prendre une tâche : passer son statut à `EN COURS (nom-de-l-IA)` dans `docs/TASKS.md`, commit + push
+   immédiatement (sert de verrou ; si le push est rejeté, re-fetch : quelqu'un l'a peut-être prise).
+3. **Un commit par étape** terminée (petit, testé). Message : `T-xxx: <verbe> <quoi>` + ligne d'auteur IA
+   (ex. `Co-Authored-By: Gemini <noreply@google.com>`).
+4. **Un push vers `origin/main` quand une partie (tâche) est finie** et que `py -m pytest` passe.
+5. Ne jamais réécrire l'historique publié (`push --force` interdit).
+6. Ne toucher qu'aux fichiers de sa tâche. Une modification d'API partagée (`src/p2pinfer/*`) exige
+   une note dans la tâche et la mise à jour des tests.
+
+## 3. Répartition par difficulté
+
+| Niveau | Qui | Exemples |
+| --- | --- | --- |
+| **H** (difficile) | Claude | Moteur, équivalence de coupure, protocole binaire, sécurité, KV, spéculation, architecture |
+| **M** (moyen) | Gemini / ChatGPT | Nouvelles fonctions bien spécifiées, CLI, benchmarks, schémas OpenAPI, agent Rust guidé |
+| **L** (simple) | Qwen local / tout le monde | Tests supplémentaires, docs, traductions FR/EN, vecteurs de conformité, nettoyage, typos |
+
+Une IA qui bloque sur une tâche M/L la repasse en `À FAIRE` avec une note plutôt que de deviner.
+
+## 4. Règles techniques
+
+- Python ≥ 3.11 (`py` sous Windows). Paquet : `src/p2pinfer`. Tests : `tests/`, lancer `py -m pytest -q`.
+- Pas de dépendance nouvelle sans l'ajouter à `pyproject.toml` et le justifier dans la tâche.
+- CDC §0.4 : aucune dégradation silencieuse. Toute entrée réseau / manifeste / tenseur est **non fiable** :
+  valider avant d'allouer, refuser explicitement avec un code d'erreur (§7.6).
+- Convention des plages de couches : `[start, end)` semi-ouvert (§6.2).
+- Pas de `trust_remote_code`, pas d'exécution de code issu d'un modèle.
+- Aucun prompt, token ou activation dans les logs/télémétrie.
+- Les vecteurs de `conformance/` sont normatifs : ne pas les modifier pour faire passer un test ;
+  changer un vecteur = changer de version de protocole.
