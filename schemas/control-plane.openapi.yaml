@@ -1,0 +1,295 @@
+openapi: 3.1.0
+info:
+  title: Plan de contrôle IA-P2P
+  version: 1.0.0
+  description: |
+    API du réseau privé (§8.8). Chaque opération exige le certificat du réseau.
+    Un plan est une estimation présentée au client avant exécution. Le MVP offre
+    l'option A. Une option ou un profil indisponible produit un refus explicite.
+servers:
+  - url: /v1
+security:
+  - networkCertificate: []
+paths:
+  /sessions:
+    post:
+      operationId: createSession
+      summary: Créer une session avec son plan estimé
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionRequest' }
+      responses:
+        '201':
+          description: Créer une session avec son plan estimé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /sessions/{session_id}:
+    parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Id' }
+    get:
+      operationId: getSession
+      summary: Lire la session et son plan
+      responses:
+        '200':
+          description: Lire la session et son plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+    delete:
+      operationId: cancelSession
+      summary: Annuler la session et libérer ses réservations
+      responses:
+        '200':
+          description: Annuler la session et libérer ses réservations
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /capabilities:
+    post:
+      operationId: announceCapabilities
+      summary: Enregistrer une annonce signée du nœud
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Capabilities' }
+      responses:
+        '201':
+          description: Enregistrer une annonce signée du nœud
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Acknowledgement' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /receipts:
+    post:
+      operationId: submitReceipt
+      summary: Déposer un reçu signé par les deux parties
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Receipt' }
+      responses:
+        '201':
+          description: Déposer un reçu signé par les deux parties
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Acknowledgement' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /models:
+    get:
+      operationId: listModels
+      summary: Lire le catalogue des révisions disponibles
+      responses:
+        '200':
+          description: Lire le catalogue des révisions disponibles
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Catalog' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+  /health:
+    get:
+      operationId: getNetworkHealth
+      summary: Lire la santé du réseau privé
+      responses:
+        '200':
+          description: Lire la santé du réseau privé
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    networkCertificate:
+      type: mutualTLS
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Pour la même identité et la même opération, rejouer une clé avec le
+        même corps restitue le résultat initial. Un corps différent donne 409.
+      schema: { type: string, minLength: 1, maxLength: 128 }
+  responses:
+    Error:
+      description: Requête refusée (400, 403, 404, 409, 422) ou défaillance du service.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: Limite de débit atteinte pour cette identité.
+      headers:
+        Retry-After:
+          description: Délai en secondes avant une nouvelle tentative.
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Id:
+      type: string
+      minLength: 1
+      maxLength: 128
+    Digest:
+      type: string
+      pattern: '^sha256:[0-9a-f]{64}$'
+    Milliseconds:
+      type: number
+      minimum: 0
+    Privacy:
+      type: string
+      enum: [LOCAL, TRUSTED, PRIVATE, PUBLIC]
+    OutputOption:
+      type: string
+      enum: [A, B, C, D]
+    SessionRequest:
+      type: object
+      additionalProperties: false
+      required: [model_id, privacy_profile, output_option, objective]
+      properties:
+        model_id: { $ref: '#/components/schemas/Id' }
+        privacy_profile: { $ref: '#/components/schemas/Privacy' }
+        output_option: { $ref: '#/components/schemas/OutputOption' }
+        objective: { type: string, enum: [interactive, batch] }
+    Plan:
+      type: object
+      additionalProperties: false
+      required: [nodes, itl_ms, ttft_ms, t_ready_ms, privacy_profile, output_option]
+      properties:
+        nodes:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Id' }
+          description: Identifiants dans l'ordre des étages.
+        itl_ms: { $ref: '#/components/schemas/Milliseconds' }
+        ttft_ms: { $ref: '#/components/schemas/Milliseconds' }
+        t_ready_ms: { $ref: '#/components/schemas/Milliseconds' }
+        privacy_profile: { $ref: '#/components/schemas/Privacy' }
+        output_option: { $ref: '#/components/schemas/OutputOption' }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [session_id, state, plan]
+      properties:
+        session_id: { $ref: '#/components/schemas/Id' }
+        state:
+          type: string
+          enum: [CREATED, ADMITTING, LOADING, READY, PREFILL, DECODE, RETAINED, DEGRADED, RECOVERING, DRAINING, CLOSED, REJECTED, FAILED]
+        plan: { $ref: '#/components/schemas/Plan' }
+    Signature:
+      type: object
+      additionalProperties: false
+      required: [key_id, signature]
+      properties:
+        key_id: { $ref: '#/components/schemas/Id' }
+        signature:
+          description: Signature Ed25519 de 64 octets en base64 standard.
+          type: string
+          pattern: '^[A-Za-z0-9+/]{85}[AQgw]==$'
+    Capabilities:
+      type: object
+      additionalProperties: false
+      required: [node_id, observed_at, cpu_cores, ram_available_bytes, vram_available_bytes, numerical_classes, signature]
+      properties:
+        node_id: { $ref: '#/components/schemas/Id' }
+        observed_at: { type: string, format: date-time }
+        cpu_cores: { type: integer, minimum: 1 }
+        ram_available_bytes: { type: integer, minimum: 0 }
+        vram_available_bytes: { type: integer, minimum: 0 }
+        numerical_classes:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Id' }
+        signature: { $ref: '#/components/schemas/Signature' }
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [session_id, operation_id, provider_id, consumer_id, recorded_at, monotonic_ns, unit, quantity, state_hash, output_commitment, metrics, provider_signature, consumer_signature]
+      properties:
+        session_id: { $ref: '#/components/schemas/Id' }
+        operation_id: { type: integer, minimum: 0, maximum: 18446744073709551615 }
+        provider_id: { $ref: '#/components/schemas/Id' }
+        consumer_id: { $ref: '#/components/schemas/Id' }
+        recorded_at: { type: string, format: date-time }
+        monotonic_ns: { type: integer, minimum: 0 }
+        unit: { type: string, enum: [W, U] }
+        quantity: { type: number, exclusiveMinimum: 0 }
+        state_hash: { $ref: '#/components/schemas/Digest' }
+        output_commitment: { $ref: '#/components/schemas/Digest' }
+        metrics:
+          type: object
+          additionalProperties: false
+          properties:
+            elapsed_ms: { $ref: '#/components/schemas/Milliseconds' }
+        provider_signature: { $ref: '#/components/schemas/Signature' }
+        consumer_signature: { $ref: '#/components/schemas/Signature' }
+    Acknowledgement:
+      type: object
+      required: [id]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+    Catalog:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            type: object
+            required: [model_id, revision, manifest_hash]
+            properties:
+              model_id: { $ref: '#/components/schemas/Id' }
+              revision: { $ref: '#/components/schemas/Id' }
+              manifest_hash: { $ref: '#/components/schemas/Digest' }
+    Health:
+      type: object
+      required: [status, available_nodes]
+      properties:
+        status: { type: string, enum: [healthy, degraded, unavailable] }
+        available_nodes: { type: integer, minimum: 0 }
+    Error:
+      type: object
+      required: [code, fatal, recovery]
+      properties:
+        code:
+          type: string
+          enum: [E_VERSION, E_MANIFEST_MISMATCH, E_NUMERIC_CLASS, E_UNTRUSTED, E_NO_CAPACITY, E_BACKPRESSURE, E_CANCELLED, E_INTERNAL, E_MALFORMED, E_LIMIT, E_UNSUPPORTED, E_INVALID_STATE, E_PEER_LOST]
+        fatal: { type: boolean }
+        recovery: { type: string, minLength: 1 }
