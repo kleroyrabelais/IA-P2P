@@ -28,7 +28,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-103 | M | WP4 | Agent hôte Rust (`agent/`) : squelette cargo, inventaire CPU/RAM/GPU (NVML optionnel), sortie JSON | §5.1 | FAIT (ChatGPT) — Cargo verrouille sysinfo (CPU/RAM), serde_json (sortie) et nvml-wrapper (GPU). Tests Linux avec et sans NVML. |
 | T-104 | M | WP1 | CLI `partitioner` : à partir d'un `config.json` HF + safetensors, produire les partitions `[start,end)` et un manifeste conforme à T-012 | §6.2 | FAIT (ChatGPT) — Commande partitioner, extra weights réutilisé. Tests de signature, de Merkle et de restitution exacte sur deux shards. |
 | T-105 | M | WP3 | Fuzzing du parseur de trames (hypothesis ou atheris) : aucune exception hors `ProtocolError` | §12.3 | FAIT (ChatGPT) — Hypothesis (dev) génère des octets et des variantes bornées des vecteurs existants. |
-| T-106 | M | WP0 | Fiche E9 : tableau Petals, exo, distributed-llama, prima.cpp, llama.cpp RPC (commit, licence, maintenance, limites) dans `docs/e9-alternatives.md` | §17.2 E9 | À FAIRE |
+| T-106 | M | WP0 | Fiche E9 : tableau Petals, exo, distributed-llama, prima.cpp, llama.cpp RPC (commit, licence, maintenance, limites) dans `docs/e9-alternatives.md` | §17.2 E9 | EN COURS (ChatGPT) |
 | T-200 | L | — | `README.en.md` : traduction anglaise du README | §14.4 | FAIT (Qwen local) |
 | T-201 | L | — | Glossaire `docs/glossaire.md` à partir de l'Annexe C, FR + EN | Ann. C | FAIT (Qwen local) |
 | T-202 | L | — | Tests supplémentaires des cas limites de `p2pinfer.memory` (valeurs de l'exemple §10.2, §3.5) | §10.2 | FAIT (Qwen local) |
