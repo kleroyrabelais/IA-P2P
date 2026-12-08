@@ -1,0 +1,253 @@
+{
+  "cases": [
+    {
+      "description": "embedding + 2 blocs + tête, signé, valide",
+      "expect": "ok",
+      "file": "valid_full.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "une seule partition couvrant [0, 4)",
+      "expect": "ok",
+      "file": "valid_minimal.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "champ modifié après signature",
+      "expect": "E_MANIFEST_MISMATCH",
+      "file": "tampered_field.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "hash de chunk et racine recalculés sans re-signature",
+      "expect": "E_MANIFEST_MISMATCH",
+      "file": "tampered_chunk_hash.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "signé par une clé hors de la liste de confiance",
+      "expect": "E_UNTRUSTED",
+      "file": "untrusted_key.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "expires_at antérieur à now",
+      "expect": "E_UNTRUSTED",
+      "file": "expired.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "issued_at postérieur à now",
+      "expect": "E_UNTRUSTED",
+      "file": "not_yet_valid.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "empreinte présente dans la liste de révocation",
+      "expect": "E_UNTRUSTED",
+      "file": "revoked.json",
+      "revoked_ids": [
+        "2d4a0cc122f77c39f8aedfcbda7521a8abc5266a519dcef0bb336a52a0cf98e3"
+      ]
+    },
+    {
+      "description": "model_id@revision révoqué",
+      "expect": "E_UNTRUSTED",
+      "file": "revoked_by_model.json",
+      "revoked_ids": [
+        "test-publisher/tiny-dense-4l@rev-0001"
+      ]
+    },
+    {
+      "description": "trou : couche 2 non couverte",
+      "expect": "E_MALFORMED",
+      "file": "layer_gap.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "recouvrement sur la couche 1",
+      "expect": "E_MALFORMED",
+      "file": "layer_overlap.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "start >= end",
+      "expect": "E_MALFORMED",
+      "file": "layer_range_inverted.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "end > layers",
+      "expect": "E_MALFORMED",
+      "file": "layer_range_beyond.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "boundary_out du bloc 0 != boundary_in du bloc 1",
+      "expect": "E_MALFORMED",
+      "file": "boundary_mismatch.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "tenseurs annexes > 25 % du principal (§2.7)",
+      "expect": "E_MALFORMED",
+      "file": "side_tensor_too_large.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "annexe quadratique en tokens, non bornée",
+      "expect": "E_MALFORMED",
+      "file": "side_tensor_unbounded.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "clé trust_remote_code au premier niveau",
+      "expect": "E_MALFORMED",
+      "file": "trust_remote_code_top.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "clé trust_remote_code imbriquée",
+      "expect": "E_MALFORMED",
+      "file": "trust_remote_code_nested.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "famille d'architecture non supportée par le MVP",
+      "expect": "E_MALFORMED",
+      "file": "unknown_family.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "version de schéma inconnue",
+      "expect": "E_MALFORMED",
+      "file": "schema_version_2.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "propriété non déclarée",
+      "expect": "E_MALFORMED",
+      "file": "extra_property.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "licence absente",
+      "expect": "E_MALFORMED",
+      "file": "missing_license.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "gabarit Jinja brut refusé",
+      "expect": "E_MALFORMED",
+      "file": "jinja_template.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "conteneur contenant du code",
+      "expect": "E_MALFORMED",
+      "file": "pickle_container.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "merkle_root ne correspond pas à chunk_hashes",
+      "expect": "E_MALFORMED",
+      "file": "merkle_root_inconsistent.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "nombre de chunks incompatible avec size_bytes",
+      "expect": "E_MALFORMED",
+      "file": "chunk_count_mismatch.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "num_attention_heads non multiple de num_kv_heads",
+      "expect": "E_MALFORMED",
+      "file": "kv_heads_not_divisor.json",
+      "revoked_ids": []
+    },
+    {
+      "description": "deux tenseurs principaux",
+      "expect": "E_MALFORMED",
+      "file": "two_main_tensors.json",
+      "revoked_ids": []
+    }
+  ],
+  "data_rule": "byte[i] = (i + k) mod 251",
+  "manifest_schema_version": 1,
+  "merkle_vectors": [
+    {
+      "chunk_hashes": [
+        "sha256:6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d"
+      ],
+      "chunk_size": 1024,
+      "data_len": 1,
+      "merkle_root": "sha256:6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+      "pattern_k": 0
+    },
+    {
+      "chunk_hashes": [
+        "sha256:460a1c5a34630fcc98d1df90cd8dc5bbc56914300458943df740b26763542ad0"
+      ],
+      "chunk_size": 1024,
+      "data_len": 1024,
+      "merkle_root": "sha256:460a1c5a34630fcc98d1df90cd8dc5bbc56914300458943df740b26763542ad0",
+      "pattern_k": 1
+    },
+    {
+      "chunk_hashes": [
+        "sha256:6f23f3ef70d3078287863c462282de9f33b3f0dc13fd3b03f812374b21faa57b",
+        "sha256:5d5239ed748a5e8161cb7518e49c742546ea2eaab046383f48ac9ea8fc752cc2"
+      ],
+      "chunk_size": 1024,
+      "data_len": 2048,
+      "merkle_root": "sha256:0e79e5b5c26cffaf2e27a17921e11f3524c4bc699523f4443cb752f3a37f7add",
+      "pattern_k": 2
+    },
+    {
+      "chunk_hashes": [
+        "sha256:3bdd90bc756c52c30f7a0f5f36056e191d164652ef83a294bf34fcff7545fefe",
+        "sha256:b69f520f07256351f7f457ed98d53a0366da5ca1b6ac44fa6310dda01be29a84",
+        "sha256:acfa9ea49c48cf766ddd6027fec4b05d6cf44b5095d24a40e9c0045033906e83"
+      ],
+      "chunk_size": 1024,
+      "data_len": 2500,
+      "merkle_root": "sha256:246c6899c7e6b784049c792ce412bfb57d1c8a2a53750c715d76dc80f95093fb",
+      "pattern_k": 3
+    },
+    {
+      "chunk_hashes": [
+        "sha256:54eaf62326323de816a2b0d9a5bbbb0371ff4dc9da17d66f1b95f859caf4e11e",
+        "sha256:b81583569c1fd6b95c290333bf123ed5aa4bb4463f8f5a9cb78756f7fb53c576",
+        "sha256:5734bd6b73272a1cc4b661e70847cdb07a6124c785c0e3e88f6b26071bae404a",
+        "sha256:57c5f9a1862e0bf086ebddb7a533626c4ba1bc474b9f9f817de767a7a0ad2ae6",
+        "sha256:bb9e0e7e897e2e1d39e7aecec1eac7d653a53098c5e456b050e108f4291cedf1"
+      ],
+      "chunk_size": 1024,
+      "data_len": 5000,
+      "merkle_root": "sha256:2a46a0fd8690bbc56011c37aaa5b6301cbecff3ac14a90e00f206bf7725a8475",
+      "pattern_k": 4
+    },
+    {
+      "chunk_hashes": [
+        "sha256:e29612e3a845843e6ddbb1d8cd3d0626df878d1fa6123ece42fbfe4b086d19b4",
+        "sha256:8a2d22a37f50a20bc70be708ac4f3e9c8e2381d1c0c62db7f846563251d17aae",
+        "sha256:ba41f631d597b2b7a2603dd8fada854efbd9a2657604eff0dc0c8ac728945d4b",
+        "sha256:a5a01f1fcf54a6122675b8af2c31874d5e7f1e308ecf925bd2a7f145c96e6259",
+        "sha256:a46fead8fde77862419906bcfd9f02669757edb97a812dc36c44bfa4463f9bc2",
+        "sha256:ca8c010c885009b048e35da40d997d48c85001521a1c703ca264ed18d687a3b0",
+        "sha256:d2b4811121e6a544d66a20d5c0d3c94e771a7ca251a830ce32aa3f243540bd74",
+        "sha256:7da59d0dfbe21f43e842e8afb43e12a6445bbac07c2fc26984c71d0de3f99c9c"
+      ],
+      "chunk_size": 1024,
+      "data_len": 7169,
+      "merkle_root": "sha256:240b692939d9e98b4eda6759e4d2efdf79d8f1fe10a977d272761a06770cb3e9",
+      "pattern_k": 5
+    }
+  ],
+  "now": "2027-01-01T00:00:00Z",
+  "test_only_notice": "Clés de TEST publiques ; ne jamais faire confiance en production.",
+  "trusted_keys": {
+    "test-only-publisher-key": "7721d3618c7946587c59ce0693e08876368b5cc371f06105953e68d1a1396b3d"
+  }
+}

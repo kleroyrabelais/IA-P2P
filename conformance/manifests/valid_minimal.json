@@ -1,0 +1,138 @@
+{
+  "activation_compression": {
+    "outlier_channels": [
+      3,
+      17,
+      63
+    ]
+  },
+  "architecture": {
+    "family": "transformer-decoder-dense",
+    "head_dim": 16,
+    "hidden_size": 64,
+    "intermediate_size": 128,
+    "layers": 4,
+    "max_context": 512,
+    "norm_eps": 1e-05,
+    "num_attention_heads": 4,
+    "num_kv_heads": 2,
+    "rope_theta": 10000.0,
+    "vocab_size": 256
+  },
+  "expires_at": "2027-12-01T00:00:00Z",
+  "issued_at": "2026-12-01T00:00:00Z",
+  "license": {
+    "id": "Apache-2.0",
+    "usage_constraints": []
+  },
+  "manifest_schema_version": 1,
+  "memory": {
+    "buffers_bytes": 4096,
+    "kv_bytes_per_token": 512,
+    "margin_bytes": 4096,
+    "weights_bytes": 9048
+  },
+  "model_id": "test-publisher/tiny-dense-4l",
+  "model_revision": "rev-0001",
+  "partitions": [
+    {
+      "boundary_in": [
+        {
+          "dtype": "bf16",
+          "name": "residual_stream",
+          "role": "main",
+          "shape": [
+            "tokens",
+            64
+          ]
+        },
+        {
+          "dtype": "i64",
+          "name": "position_ids",
+          "role": "position",
+          "shape": [
+            "tokens"
+          ]
+        }
+      ],
+      "boundary_out": [
+        {
+          "dtype": "bf16",
+          "name": "residual_stream",
+          "role": "main",
+          "shape": [
+            "tokens",
+            64
+          ]
+        },
+        {
+          "dtype": "i64",
+          "name": "position_ids",
+          "role": "position",
+          "shape": [
+            "tokens"
+          ]
+        }
+      ],
+      "chunk_hashes": [
+        "sha256:54eaf62326323de816a2b0d9a5bbbb0371ff4dc9da17d66f1b95f859caf4e11e"
+      ],
+      "chunk_size": 1024,
+      "kv_bytes_per_token": 512,
+      "layer_range": [
+        0,
+        4
+      ],
+      "merkle_root": "sha256:54eaf62326323de816a2b0d9a5bbbb0371ff4dc9da17d66f1b95f859caf4e11e",
+      "partition_id": "block-0000-0004",
+      "role": "layers",
+      "size_bytes": 1024,
+      "tensor_set_hash": "sha256:3157a9e849995b623a1fad4d0a23bda6864d51ed13d5668a6005a3293e06e82f"
+    }
+  ],
+  "publisher": "test-publisher (TEST ONLY)",
+  "runtime_compatibility": [
+    {
+      "backend": "cpu",
+      "engine": "p2pinfer-torch-ref",
+      "native_boundary_dtype": "bf16",
+      "numerical_class": "bf16-cpu-ref",
+      "version_range": ">=0.0.1,<0.1"
+    }
+  ],
+  "signatures": [
+    {
+      "algorithm": "Ed25519",
+      "key_id": "test-only-publisher-key",
+      "signature": "VpoIMAuLfe2HqtMdZc3GMS+7jmsayzjNvPPHfuj68DdpyXAZ++pkZlzV19ifQuD25viAgC4pYUcIcIGBRcEiDQ=="
+    }
+  ],
+  "storage": {
+    "container_format": "safetensors"
+  },
+  "tensors": [
+    {
+      "dtype": "u8",
+      "name": "model.layers.0.self_attn.q_proj.weight",
+      "partition_id": "block-0000-0004",
+      "quantization": {
+        "method": "Q8_0",
+        "params": {
+          "block_size": 32
+        }
+      },
+      "shape": [
+        64,
+        64
+      ]
+    }
+  ],
+  "tokenizer": {
+    "chat_template": {
+      "kind": "declarative-precompiled",
+      "sha256": "sha256:df2eb65e106cd90716afdd73945f032a2e9186b178215f525d1f2a4b683a59b3"
+    },
+    "files_sha256": "sha256:8e7b0187af218754563081c73deeca63ee04ffcd116299254a27ca01c55261f5",
+    "kat_token_ids_sha256": "sha256:6b7067be7bfd446b718d7e49d90eac939fc3ab7bff379fada1e5c220527b84a4"
+  }
+}
