@@ -23,6 +23,7 @@ class ErrorCode(str, Enum):
     E_LIMIT = "E_LIMIT"                  # taille ou dimension hors plafond
     E_UNSUPPORTED = "E_UNSUPPORTED"      # paramètre ou option non supporté (§14.2)
     E_INVALID_STATE = "E_INVALID_STATE"  # transition de session interdite (§8.7)
+    E_PEER_LOST = "E_PEER_LOST"          # saut perdu (lien fermé, délai) : nouvelle sélection
 
 
 FATAL = {
@@ -38,10 +39,12 @@ FATAL = {
     ErrorCode.E_LIMIT: True,
     ErrorCode.E_UNSUPPORTED: True,
     ErrorCode.E_INVALID_STATE: True,
+    ErrorCode.E_PEER_LOST: False,
 }
 
 RECOVERY = {
     ErrorCode.E_NO_CAPACITY: "select_other_node",
+    ErrorCode.E_PEER_LOST: "select_other_node",
     ErrorCode.E_BACKPRESSURE: "wait_for_credit",
     ErrorCode.E_CANCELLED: "none",
 }

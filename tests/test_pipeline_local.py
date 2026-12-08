@@ -6,7 +6,6 @@ Les workers sont de vrais sous-processus sur ports éphémères ; tous les liens
 from __future__ import annotations
 
 import socket
-import struct
 
 import pytest
 import torch
@@ -19,8 +18,8 @@ from p2pinfer.protocol import (
 )
 from p2pinfer.sampling import SamplingParams
 from p2pinfer.worker import (
-    SAMPLED_TOKEN, SESSION_PARAMS, TOKEN_IDS, Link, encode_session_params, handshake_initiator,
-    launch_worker, local_fingerprint, make_hello, numeric_class,
+    SAMPLED_TOKEN, TOKEN_IDS, Link, handshake_initiator, launch_worker, local_fingerprint, make_hello,
+    numeric_class, session_open_from_params,
 )
 
 SEED = 7
@@ -61,11 +60,26 @@ def _raw_link(port):
     return link, neg
 
 
-def _prefill_frame(op, sid=SID, params=None, n=4):
+def _open_frame(op, sid=SID, params=None, n=4, **kw):
+    params = params or SamplingParams(temperature=0.0)
+    body = session_open_from_params(params, len(PROMPT) + n - 1, numeric_class(CFG, 1),
+                                    local_fingerprint(CFG, SEED), **kw)
+    return Frame(MessageType.SESSION_OPEN, sid, op, control=body)
+
+
+def _open(link, op, sid=SID, params=None, n=4):
+    link.send(_open_frame(op, sid, params, n))
+    frames = _collect(link, lambda fr: any(x.message_type in (MessageType.SESSION_ACK, MessageType.ERROR)
+                                           for x in fr))
+    ack = [x for x in frames if x.message_type in (MessageType.SESSION_ACK, MessageType.ERROR)][0]
+    assert ack.message_type is MessageType.SESSION_ACK, ack.control
+    assert ack.operation_id == op and ack.control.max_context == len(PROMPT) + n - 1
+
+
+def _prefill_frame(op, sid=SID, params=None):
     params = params or SamplingParams(temperature=0.0)
     return Frame(MessageType.ACTIVATION, sid, op, 0, 0, Phase.PREFILL,
-                 (tensor_from_array(TOKEN_IDS, torch.tensor(PROMPT, dtype=torch.int64)),
-                  tensor_from_array(SESSION_PARAMS, encode_session_params(params, len(PROMPT) + n - 1))),
+                 (tensor_from_array(TOKEN_IDS, torch.tensor(PROMPT, dtype=torch.int64)),),
                  SamplingState(params.seed, 0, 0))
 
 
@@ -226,7 +240,8 @@ def test_duplicate_operation_id_is_not_reapplied(pipeline):
     ref = reference_generate(CFG, SEED, PROMPT, 2, SamplingParams(temperature=0.0), SID)
     link, _ = _raw_link(w0.port)
     try:
-        f = _prefill_frame(op=1, n=2)
+        _open(link, 100, n=2)
+        f = _prefill_frame(op=1)
         link.send(f)
         link.send(f)  # doublon (retry)
 
@@ -252,26 +267,70 @@ def test_duplicate_operation_id_is_not_reapplied(pipeline):
         link.close()
 
 
+def _first_error(link):
+    frames = _collect(link, lambda fr: any(x.message_type is MessageType.ERROR for x in fr))
+    return [x for x in frames if x.message_type is MessageType.ERROR][0].control
+
+
 def test_worker_rejects_invalid_session_params(pipeline):
     w0, _ = pipeline
     link, _ = _raw_link(w0.port)
     try:
-        vec = encode_session_params(SamplingParams(temperature=0.0), 8)
-        vec[0] = struct.unpack("<q", struct.pack("<d", float("nan")))[0]
-        f = Frame(MessageType.ACTIVATION, SID, 1, 0, 0, Phase.PREFILL,
-                  (tensor_from_array(TOKEN_IDS, torch.tensor(PROMPT, dtype=torch.int64)),
-                   tensor_from_array(SESSION_PARAMS, vec)), SamplingState(0, 0, 0))
-        link.send(f)
-        frames = _collect(link, lambda fr: any(x.message_type is MessageType.ERROR for x in fr))
-        err = [x for x in frames if x.message_type is MessageType.ERROR][0]
-        assert err.control.code is ErrorCode.E_MALFORMED and err.control.ref_operation_id == 1
+        link.send(_open_frame(1, params=SamplingParams(temperature=500.0)))  # fini mais hors bornes
+        err = _first_error(link)
+        assert err.code is ErrorCode.E_MALFORMED and err.ref_operation_id == 1
+        link.send(_open_frame(2, params=SamplingParams(logit_bias={CFG.vocab_size: 1.0})))
+        err = _first_error(link)
+        assert err.code is ErrorCode.E_MALFORMED and err.ref_operation_id == 2
+        # PREFILL sans SESSION_OPEN : refus d'état explicite
+        link.send(_prefill_frame(3))
+        err = _first_error(link)
+        assert err.code is ErrorCode.E_INVALID_STATE and err.ref_operation_id == 3
         # un pas DECODE sans session ouverte est refusé (état explicite)
-        link.send(Frame(MessageType.ACTIVATION, SID, 2, 1, 5, Phase.DECODE,
+        link.send(Frame(MessageType.ACTIVATION, SID, 4, 1, 5, Phase.DECODE,
                         (tensor_from_array(TOKEN_IDS, torch.tensor([1], dtype=torch.int64)),),
                         SamplingState(0, 1, 0)))
-        frames = _collect(link, lambda fr: any(x.message_type is MessageType.ERROR for x in fr))
-        err = [x for x in frames if x.message_type is MessageType.ERROR][0]
-        assert err.control.code is ErrorCode.E_INVALID_STATE
+        assert _first_error(link).code is ErrorCode.E_INVALID_STATE
+    finally:
+        link.close()
+
+
+@pytest.mark.parametrize("change, code", [
+    ({"fp": "00" * 32}, ErrorCode.E_MANIFEST_MISMATCH),
+    ({"ncls": "autre-classe"}, ErrorCode.E_NUMERIC_CLASS),
+    ({"option": "B"}, ErrorCode.E_UNSUPPORTED),
+])
+def test_session_open_mismatch_is_refused(pipeline, change, code):
+    from dataclasses import replace
+
+    from p2pinfer.protocol import OutputOption
+    w0, _ = pipeline
+    link, _ = _raw_link(w0.port)
+    try:
+        f = _open_frame(1)
+        body = f.control
+        if "fp" in change:
+            body = replace(body, manifest_sha256=change["fp"])
+        if "ncls" in change:
+            body = replace(body, numeric_class=change["ncls"])
+        if "option" in change:
+            body = replace(body, output_option=OutputOption[change["option"]])
+        link.send(replace(f, control=body))
+        err = _first_error(link)
+        assert err.code is code and err.ref_operation_id == 1
+        # le lien reste utilisable : ouverture correcte acquittée par toute la chaîne
+        _open(link, 2)
+    finally:
+        link.close()
+
+
+def test_session_open_twice_is_invalid_state(pipeline):
+    w0, _ = pipeline
+    link, _ = _raw_link(w0.port)
+    try:
+        _open(link, 1)
+        link.send(_open_frame(2))
+        assert _first_error(link).code is ErrorCode.E_INVALID_STATE
     finally:
         link.close()
 
@@ -282,6 +341,8 @@ def test_credit_window_overflow_is_refused(pipeline):
     try:
         link, neg = _raw_link(w0.port)
         assert neg.send_credit == 1
+        _open(link, 10, sid=b"\x01" * 16)
+        _open(link, 11, sid=b"\x02" * 16)
         a = _prefill_frame(op=1, sid=b"\x01" * 16)
         b = _prefill_frame(op=2, sid=b"\x02" * 16)
         link.send_raw(encode_frame(a) + encode_frame(b))  # 2 trames pour 1 crédit
@@ -316,7 +377,8 @@ def test_killing_second_worker_yields_controlled_error():
 
         with pytest.raises(P2PError) as ei:
             c.generate(PROMPT, n, params, session_id=SID, on_token=on_token)
-        assert ei.value.code is ErrorCode.E_INTERNAL
+        assert ei.value.code is ErrorCode.E_PEER_LOST
+        assert not ei.value.fatal and ei.value.recovery == "select_other_node"
         st = c.export_state()
         assert st["state"] == "FAILED"
         confirmed = st["confirmed_tokens"]

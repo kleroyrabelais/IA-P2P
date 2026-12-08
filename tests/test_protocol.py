@@ -354,6 +354,13 @@ def test_conformance_vectors_are_reproducible():
 def test_conformance_vector(vec):
     data = (FRAMES / vec["file"]).read_bytes()
     allowed = frozenset(Compression[c] for c in vec["allowed_compressions"])
+    if "allowed_dtypes" in vec:
+        dts = frozenset(DType[d] for d in vec["allowed_dtypes"])
+        _err(ErrorCode(vec["error_code"]), decode_frame, data, allowed_compressions=allowed, allowed_dtypes=dts)
+        _err(ErrorCode(vec["error_code"]), read_frame, make_recv_exact(io.BytesIO(data)),
+             allowed_compressions=allowed, allowed_dtypes=dts)
+        decode_frame(data, allowed_compressions=allowed)  # valide sans contrainte de dtype
+        return
     if vec["valid"]:
         f = decode_frame(data, allowed_compressions=allowed)
         assert _gen().describe(f) == vec["expected"]

@@ -15,13 +15,24 @@ Disposition d'une trame ::
         dims u64 * rank | payload_length u64 | payload
       [sampling_state]  (flag 0x1) : seed u64 | token_index u64 | draw_index u64
       [token_mask]      (flag 0x2) : n_bits u32 | ceil(n_bits/8) octets
-      [contrôle]        (flag 0x4) : length u32 | corps HELLO / CREDIT / ERROR
+      [contrôle]        (flag 0x4) : length u32 | corps HELLO / CREDIT / ERROR / SESSION_OPEN / SESSION_ACK
       [checksum]        (flag 0x8) : CRC32 u32 de tous les octets précédents
+
+Corps SESSION_OPEN (§2.6, §8.8, §9.6 ; session_id = celui de l'en-tête, non nul) ::
+
+    max_context u32 | output_option u8 | privacy u8 | top_k u32 | seed u64
+    temperature f64 | top_p f64 | min_p f64 | repetition_penalty f64
+    presence_penalty f64 | frequency_penalty f64        (bits IEEE-754 exacts, finis)
+    manifest_sha256 32o | n_bias u32 | (token_id u32 | valeur f64) * n_bias (ids strictement croissants)
+    numeric_class (u16 + UTF-8)
+
+Corps SESSION_ACK : max_context u32 (contexte réservé sur toute la chaîne).
 """
 
 from __future__ import annotations
 
 import asyncio
+import math
 import struct
 import threading
 import zlib
@@ -50,6 +61,8 @@ class MessageType(IntEnum):
     RECEIPT = 8
     HELLO = 9
     CREDIT = 10
+    SESSION_OPEN = 11
+    SESSION_ACK = 12
 
 
 class Phase(IntEnum):
@@ -76,6 +89,24 @@ class DType(IntEnum):
 
 
 _ITEMSIZE = {DType.F16: 2, DType.BF16: 2, DType.F32: 4, DType.I32: 4, DType.I64: 8}
+
+
+class OutputOption(IntEnum):
+    """Option de frontière de sortie (§9.5)."""
+
+    A = 1
+    B = 2
+    C = 3
+    D = 4
+
+
+class PrivacyProfile(IntEnum):
+    """Niveau de confidentialité demandé (§12.4)."""
+
+    PUBLIC = 1
+    PRIVATE = 2
+    TRUSTED = 3
+    LOCAL = 4
 
 
 class Compression(IntEnum):
@@ -107,6 +138,7 @@ ERROR_CODE_IDS: dict[ErrorCode, int] = {
     ErrorCode.E_LIMIT: 10,
     ErrorCode.E_UNSUPPORTED: 11,
     ErrorCode.E_INVALID_STATE: 12,
+    ErrorCode.E_PEER_LOST: 13,
 }
 _ERROR_CODE_BY_ID = {v: k for k, v in ERROR_CODE_IDS.items()}
 
@@ -117,9 +149,13 @@ _SAMPLING = struct.Struct("<QQQ")
 _U16 = struct.Struct("<H")
 _U32 = struct.Struct("<I")
 _U64 = struct.Struct("<Q")
+_SESSION_OPEN_HEAD = struct.Struct("<IBBIQdddddd")
+_BIAS_ENTRY = struct.Struct("<Id")
 
 _TENSOR_TYPES = frozenset({MessageType.ACTIVATION, MessageType.JOURNAL})
-_CONTROL_TYPES = frozenset({MessageType.HELLO, MessageType.CREDIT, MessageType.ERROR})
+_CONTROL_TYPES = frozenset({MessageType.HELLO, MessageType.CREDIT, MessageType.ERROR,
+                            MessageType.SESSION_OPEN, MessageType.SESSION_ACK})
+_SESSION_TYPES = frozenset({MessageType.SESSION_OPEN, MessageType.SESSION_ACK})
 
 U32_MAX = 0xFFFFFFFF
 U64_MAX = 0xFFFFFFFFFFFFFFFF
@@ -159,6 +195,7 @@ class Limits:
     max_control_bytes: int = 16 * 1024
     max_string_bytes: int = 1024
     max_list_items: int = 32
+    max_logit_bias: int = 1024  # entrées logit_bias d'un SESSION_OPEN
 
     def __post_init__(self) -> None:
         for name in self.__dataclass_fields__:
@@ -265,8 +302,36 @@ class ErrorMessage:
         return ProtocolError(self.code, self.message)
 
 
-Control = Union[Hello, Credit, ErrorMessage]
-_CONTROL_CLASS = {MessageType.HELLO: Hello, MessageType.CREDIT: Credit, MessageType.ERROR: ErrorMessage}
+@dataclass(frozen=True)
+class SessionOpen:
+    """Ouverture de session (§2.6, §8.8) : paramètres exacts, transmis une seule fois."""
+
+    max_context: int
+    output_option: OutputOption
+    temperature: float
+    top_k: int
+    top_p: float
+    min_p: float
+    repetition_penalty: float
+    presence_penalty: float
+    frequency_penalty: float
+    seed: int
+    privacy: PrivacyProfile
+    numeric_class: str
+    manifest_sha256: str
+    logit_bias: tuple[tuple[int, float], ...] = ()  # (token_id, valeur), ids croissants
+
+
+@dataclass(frozen=True)
+class SessionAck:
+    """Acquittement d'ouverture : contexte réservé sur toute la chaîne aval."""
+
+    max_context: int
+
+
+Control = Union[Hello, Credit, ErrorMessage, SessionOpen, SessionAck]
+_CONTROL_CLASS = {MessageType.HELLO: Hello, MessageType.CREDIT: Credit, MessageType.ERROR: ErrorMessage,
+                  MessageType.SESSION_OPEN: SessionOpen, MessageType.SESSION_ACK: SessionAck}
 
 
 @dataclass(frozen=True)
@@ -406,6 +471,8 @@ def _validate_structure(f: Frame, limits: Limits) -> None:
     names = [t.name_id for t in f.tensors]
     if len(set(names)) != len(names):
         raise _malformed("name_id dupliqué")
+    if mt in _SESSION_TYPES and not any(f.session_id):
+        raise _malformed(f"{mt.name} exige un session_id non nul")
 
 
 # ---------------------------------------------------------------------------
@@ -502,8 +569,59 @@ def _validate_hello(h: Hello, limits: Limits) -> None:
         raise _malformed("boundary_dtype absent des dtypes annoncés")
 
 
+def _check_f64(v: Any, what: str) -> float:
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+        raise _malformed(f"{what} doit être un flottant fini")
+    return float(v)
+
+
+def _validate_session_open(c: SessionOpen, limits: Limits) -> None:
+    _check_u(c.max_context, 32, "max_context")
+    if c.max_context == 0:
+        raise _malformed("max_context doit être >= 1")
+    _enum(OutputOption, int(c.output_option), "output_option")
+    _enum(PrivacyProfile, int(c.privacy), "privacy")
+    _check_u(c.top_k, 32, "top_k")
+    _check_u(c.seed, 64, "seed")
+    for name in ("temperature", "top_p", "min_p", "repetition_penalty", "presence_penalty",
+                 "frequency_penalty"):
+        _check_f64(getattr(c, name), name)
+    _check_numeric_class(c.numeric_class)
+    _check_sha_hex(c.manifest_sha256)
+    if not isinstance(c.logit_bias, tuple):
+        raise _malformed("logit_bias doit être un tuple de paires")
+    if len(c.logit_bias) > limits.max_logit_bias:
+        raise _limit(f"logit_bias > {limits.max_logit_bias} entrées")
+    prev = -1
+    for e in c.logit_bias:
+        if not isinstance(e, tuple) or len(e) != 2:
+            raise _malformed("entrée logit_bias invalide")
+        tid = _check_u(e[0], 32, "token_id de logit_bias")
+        _check_f64(e[1], "valeur de logit_bias")
+        if tid <= prev:
+            raise _malformed("logit_bias : ids non strictement croissants")
+        prev = tid
+
+
 def _encode_control(c: Control, limits: Limits) -> bytes:
-    if isinstance(c, Hello):
+    if isinstance(c, SessionOpen):
+        _validate_session_open(c, limits)
+        out = bytearray(_SESSION_OPEN_HEAD.pack(
+            c.max_context, int(c.output_option), int(c.privacy), c.top_k, c.seed, float(c.temperature),
+            float(c.top_p), float(c.min_p), float(c.repetition_penalty), float(c.presence_penalty),
+            float(c.frequency_penalty)))
+        out += bytes.fromhex(c.manifest_sha256)
+        out += _U32.pack(len(c.logit_bias))
+        for tid, v in c.logit_bias:
+            out += _BIAS_ENTRY.pack(tid, float(v))
+        out += _enc_str(c.numeric_class, limits)
+        body = bytes(out)
+    elif isinstance(c, SessionAck):
+        _check_u(c.max_context, 32, "max_context")
+        if c.max_context == 0:
+            raise _malformed("max_context doit être >= 1")
+        body = _U32.pack(c.max_context)
+    elif isinstance(c, Hello):
         _validate_hello(c, limits)
         out = bytearray((c.min_version, c.max_version, len(c.dtypes)))
         out += bytes(int(d) for d in c.dtypes)
@@ -554,6 +672,24 @@ def _decode_control(mt: MessageType, r: _Reader, limits: Limits) -> Control:
         c = Credit(r.u32())
         if c.credits == 0:
             raise _malformed("crédit nul")
+    elif mt is MessageType.SESSION_OPEN:
+        (ctx, opt, priv, top_k, seed, temp, top_p, min_p, rep, pres, freq) = r.unpack(_SESSION_OPEN_HEAD)
+        opt = _enum(OutputOption, opt, "output_option")
+        priv = _enum(PrivacyProfile, priv, "privacy")
+        sha = bytes(r.take(32)).hex()
+        n = r.u32()
+        if n > limits.max_logit_bias:
+            raise _limit(f"logit_bias > {limits.max_logit_bias} entrées")
+        if n * _BIAS_ENTRY.size > r.remaining():
+            raise _malformed("trame tronquée")
+        bias = tuple(r.unpack(_BIAS_ENTRY) for _ in range(n))
+        ncls = _dec_str(r, limits)
+        c = SessionOpen(ctx, opt, temp, top_k, top_p, min_p, rep, pres, freq, seed, priv, ncls, sha, bias)
+        _validate_session_open(c, limits)
+    elif mt is MessageType.SESSION_ACK:
+        c = SessionAck(r.u32())
+        if c.max_context == 0:
+            raise _malformed("max_context doit être >= 1")
     else:
         cid = r.u8()
         if cid not in _ERROR_CODE_BY_ID:
@@ -657,7 +793,8 @@ def parse_header(data: bytes, limits: Limits = DEFAULT_LIMITS) -> FrameHeader:
 
 
 def _decode_body(
-    hdr: FrameHeader, buf: memoryview, limits: Limits, allowed: frozenset
+    hdr: FrameHeader, buf: memoryview, limits: Limits, allowed: frozenset,
+    allowed_dtypes: Optional[frozenset] = None,
 ) -> Frame:
     """Décode le corps (buf = trame complète) ; aucune allocation avant validation des tailles."""
     end = HEADER_SIZE + hdr.body_length
@@ -676,6 +813,8 @@ def _decode_body(
         compression = _enum(Compression, comp, "compression")
         if res != 0:
             raise _malformed("champ réservé de tenseur non nul")
+        if allowed_dtypes is not None and dtype not in allowed_dtypes:
+            raise ProtocolError(ErrorCode.E_NUMERIC_CLASS, f"dtype {dtype.name} non négocié")
         if rank > limits.max_rank:
             raise _limit(f"rang {rank} > {limits.max_rank}")
         dims = tuple(r.u64() for _ in range(rank))
@@ -723,10 +862,19 @@ def _decode_body(
     return frame
 
 
+def _dtypes_or_none(allowed_dtypes: Any) -> Optional[frozenset]:
+    return None if allowed_dtypes is None else frozenset(DType(int(d)) for d in allowed_dtypes)
+
+
 def decode_frame(
-    data: bytes, limits: Limits = DEFAULT_LIMITS, allowed_compressions: frozenset = NONE_ONLY
+    data: bytes, limits: Limits = DEFAULT_LIMITS, allowed_compressions: frozenset = NONE_ONLY,
+    allowed_dtypes: Optional[frozenset] = None,
 ) -> Frame:
-    """Décode une trame complète ; rejette troncature, octets résiduels, valeurs inconnues."""
+    """Décode une trame complète ; rejette troncature, octets résiduels, valeurs inconnues.
+
+    ``allowed_dtypes`` (ex. ``Negotiated.dtypes``) : tout autre dtype est refusé (E_NUMERIC_CLASS)
+    avant lecture du payload.
+    """
     if len(data) > limits.max_frame_bytes:
         raise _limit("trame trop grande")
     hdr = parse_header(data, limits)
@@ -735,7 +883,8 @@ def decode_frame(
         raise _malformed("trame tronquée")
     if len(data) > total:
         raise _malformed("octets résiduels après la trame")
-    return _decode_body(hdr, memoryview(data), limits, frozenset(allowed_compressions))
+    return _decode_body(hdr, memoryview(data), limits, frozenset(allowed_compressions),
+                        _dtypes_or_none(allowed_dtypes))
 
 
 # ---------------------------------------------------------------------------
@@ -751,27 +900,39 @@ def _checked_chunk(chunk: bytes, n: int) -> bytes:
 
 def read_frame(
     recv_exact: Callable[[int], bytes], limits: Limits = DEFAULT_LIMITS,
-    allowed_compressions: frozenset = NONE_ONLY,
+    allowed_compressions: frozenset = NONE_ONLY, allowed_dtypes: Optional[frozenset] = None,
+    on_header: Optional[Callable[[FrameHeader], None]] = None,
 ) -> Frame:
-    """Lit l'en-tête, valide la taille annoncée, puis seulement lit le corps."""
+    """Lit l'en-tête, valide la taille annoncée, puis seulement lit le corps.
+
+    ``on_header`` est appelé après validation de l'en-tête et avant lecture du corps
+    (plafonds par session, par type) ; une exception levée y interrompt la lecture.
+    """
     head = _checked_chunk(recv_exact(HEADER_SIZE), HEADER_SIZE)
     hdr = parse_header(head, limits)
+    if on_header is not None:
+        on_header(hdr)
     body = _checked_chunk(recv_exact(hdr.body_length), hdr.body_length) if hdr.body_length else b""
-    return _decode_body(hdr, memoryview(head + body), limits, frozenset(allowed_compressions))
+    return _decode_body(hdr, memoryview(head + body), limits, frozenset(allowed_compressions),
+                        _dtypes_or_none(allowed_dtypes))
 
 
 async def read_frame_async(
     recv_exact: Callable[[int], Awaitable[bytes]], limits: Limits = DEFAULT_LIMITS,
-    allowed_compressions: frozenset = NONE_ONLY,
+    allowed_compressions: frozenset = NONE_ONLY, allowed_dtypes: Optional[frozenset] = None,
+    on_header: Optional[Callable[[FrameHeader], None]] = None,
 ) -> Frame:
     """Variante asynchrone (ex. ``asyncio.StreamReader.readexactly``)."""
     try:
         head = _checked_chunk(await recv_exact(HEADER_SIZE), HEADER_SIZE)
         hdr = parse_header(head, limits)
+        if on_header is not None:
+            on_header(hdr)
         body = _checked_chunk(await recv_exact(hdr.body_length), hdr.body_length) if hdr.body_length else b""
     except asyncio.IncompleteReadError:
         raise _malformed("flux tronqué") from None
-    return _decode_body(hdr, memoryview(head + body), limits, frozenset(allowed_compressions))
+    return _decode_body(hdr, memoryview(head + body), limits, frozenset(allowed_compressions),
+                        _dtypes_or_none(allowed_dtypes))
 
 
 def make_recv_exact(source: Any) -> Callable[[int], bytes]:
@@ -981,6 +1142,7 @@ def tensor_to_torch(t: FrameTensor) -> Any:
 __all__ = [
     "MAGIC", "PROTOCOL_VERSION", "SUPPORTED_VERSIONS", "HEADER_SIZE", "ERROR_CODE_IDS",
     "MessageType", "Phase", "DType", "Compression", "Flags", "Limits", "DEFAULT_LIMITS", "NONE_ONLY",
+    "OutputOption", "PrivacyProfile", "SessionOpen", "SessionAck",
     "FrameTensor", "SamplingState", "TokenMask", "Hello", "Credit", "ErrorMessage", "Frame", "FrameHeader",
     "Negotiated", "encode_frame", "decode_frame", "parse_header", "read_frame", "read_frame_async",
     "make_recv_exact", "negotiate", "CreditWindow", "OperationDeduper",

@@ -5,17 +5,28 @@ Un worker porte une partition ``[start, end)`` du petit modèle de référence, 
 
 Vocabulaire filaire (au-dessus de ``p2pinfer.protocol``) :
 
+* démarrage : le manifeste signé est vérifié (``verify_manifest``, clés de confiance) puis la
+  racine Merkle des poids chargés (§6.4) AVANT tout chargement dans le moteur ; l'empreinte
+  du manifeste est celle annoncée dans HELLO ;
 * lien : l'initiateur envoie HELLO ; le répondeur vérifie (``negotiate``), ouvre son aval puis
-  répond HELLO, ou ERROR (ex. ``E_MANIFEST_MISMATCH``) et ferme ;
+  répond HELLO, ou ERROR (ex. ``E_MANIFEST_MISMATCH``) et ferme ; ensuite seuls les dtypes
+  négociés sont acceptés au décodage (E_NUMERIC_CLASS) ;
+* SESSION_OPEN : paramètres exacts de la session (§2.6, §9.6), vérifiés puis KV réservé ;
+  relayé vers l'aval ; le dernier étage répond SESSION_ACK, relayé vers l'amont ;
 * ACTIVATION aller (``phase`` PREFILL ou DECODE, ``index`` = position KV de départ,
   ``sequence_id`` = rang du pas dans la session, ``sampling`` obligatoire) ; tenseurs :
-  ``TOKEN_IDS`` (étage 0) ou ``RESIDUAL`` ; au pas 0 seulement ``SESSION_PARAMS`` (obligatoire),
-  ``LOGIT_BIAS`` et ``PROMPT_HISTORY`` (envoyé seulement si des pénalités sont actives) ;
+  ``TOKEN_IDS`` (étage 0) ou ``RESIDUAL`` ; au pas 0 seulement ``PROMPT_HISTORY`` (envoyé
+  seulement si des pénalités sont actives) ;
 * ACTIVATION retour (dernier étage) : ``SAMPLED_TOKEN`` I64[1] + ``HOP_STATS`` I64[k, 3]
   (une ligne par étage, du dernier au premier : calcul ns, aller-retour aval ns, octets aval) ;
 * CREDIT : rendu à l'amont après traitement de chaque ACTIVATION (fenêtre par saut, §7.5) ;
 * CANCEL : annule le pas en cours, libère le KV de la session et se propage vers l'aval ;
-* ERROR : code structuré, ``ref_operation_id`` = opération fautive (0 = lien).
+* ERROR : code structuré, ``ref_operation_id`` = opération fautive (0 = lien) ; un saut perdu
+  donne ``E_PEER_LOST`` (récupérable, nouvelle sélection).
+
+Plafonds à la réception (§7.5) : par trame (``Limits``), par session et par type de message
+(``SessionBudget``, vérifié sur l'en-tête avant lecture du corps ; refus ``E_LIMIT``) ;
+plafonds globaux du worker : liens amont simultanés et octets de KV (refus ``E_NO_CAPACITY``).
 
 Les ``operation_id`` déjà vus sur un lien sont ignorés (idempotence) : un doublon n'avance
 jamais le KV. Aucun token ni activation n'est journalisé.
@@ -28,29 +39,30 @@ import json
 import os
 import queue
 import socket
-import struct
 import subprocess
 import sys
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 import torch
 
+from p2pinfer.devmodel import check_architecture, dev_fingerprint, dev_manifest, dev_trusted_keys
+from p2pinfer.devmodel import verify_partition_weights
 from p2pinfer.engine import BATCH_POLICY, ENGINE_NAME, ENGINE_VERSION, Phase as EnginePhase
-from p2pinfer.engine import TorchReferenceEngine, tensor_sha256
+from p2pinfer.engine import TorchReferenceEngine
 from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
-from p2pinfer.manifest import manifest_fingerprint
+from p2pinfer.manifest import load_manifest, verify_manifest
 from p2pinfer.model import ModelConfig, PartitionSpec, init_state_dict
 from p2pinfer.protocol import (
-    DEFAULT_LIMITS, NONE_ONLY, PROTOCOL_VERSION, Compression, Credit, DType, ErrorMessage, Frame,
-    Hello, Limits, MessageType, Negotiated, OperationDeduper, Phase, SamplingState, TokenMask,
-    CreditWindow, negotiate, read_frame, encode_frame, tensor_from_array, tensor_to_numpy,
-    tensor_to_torch,
+    DEFAULT_LIMITS, HEADER_SIZE, NONE_ONLY, PROTOCOL_VERSION, Compression, Credit, DType, ErrorMessage,
+    Frame, FrameHeader, Hello, Limits, MessageType, Negotiated, OperationDeduper, OutputOption, Phase,
+    PrivacyProfile, SamplingState, SessionAck, SessionOpen, TokenMask, CreditWindow, negotiate,
+    read_frame, encode_frame, tensor_from_array, tensor_to_numpy, tensor_to_torch,
 )
-from p2pinfer.sampling import MAX_LOGIT_BIAS_ENTRIES, SamplingParams, sample_option_a, validate_params
+from p2pinfer.sampling import SamplingParams, sample_option_a, validate_params
 
 LOOPBACK = "127.0.0.1"
 
@@ -59,16 +71,18 @@ TOKEN_IDS = 1
 RESIDUAL = 2
 SAMPLED_TOKEN = 3
 PROMPT_HISTORY = 4
-SESSION_PARAMS = 5
-LOGIT_BIAS = 6
+# 5 et 6 : réservés (anciens SESSION_PARAMS / LOGIT_BIAS, remplacés par SESSION_OPEN)
 HOP_STATS = 7
 
-SESSION_PARAMS_LEN = 8
 HOP_STATS_COLS = 3
 MAX_HOPS = 16
 HANDSHAKE_TIMEOUT_S = 10.0
 DEFAULT_CREDIT = 4
+MAX_SESSIONS_PER_LINK = 64
+MAX_CONNECTIONS = 64  # liens amont simultanés par worker (plafond global)
+DEFAULT_KV_BUDGET_BYTES = 1 << 30  # KV global du worker, tous liens confondus
 _ERR_MSG_MAX = 200
+_DISCARD_CHUNK = 1 << 16
 
 _BOUNDARY_DTYPE = {"float32": DType.F32, "bfloat16": DType.BF16}
 
@@ -79,22 +93,12 @@ _BOUNDARY_DTYPE = {"float32": DType.F32, "bfloat16": DType.BF16}
 
 
 def local_manifest(cfg: ModelConfig, seed: int) -> dict:
-    """Manifeste de développement du modèle minuscule : configuration + empreinte des poids."""
-    cfg.validate()
-    return _manifest_for(cfg, seed, init_state_dict(cfg, seed))
-
-
-def _manifest_for(cfg: ModelConfig, seed: int, weights: dict[str, torch.Tensor]) -> dict:
-    return {
-        "kind": "p2pinfer-local-dev",
-        "config": {k: getattr(cfg, k) for k in cfg.__dataclass_fields__},
-        "weights_seed": int(seed),
-        "weights_sha256": tensor_sha256(weights),
-    }
+    """Manifeste signé (clé de développement) du modèle minuscule, voir ``p2pinfer.devmodel``."""
+    return dev_manifest(cfg, seed)
 
 
 def local_fingerprint(cfg: ModelConfig, seed: int) -> str:
-    return manifest_fingerprint(local_manifest(cfg, seed))
+    return dev_fingerprint(cfg, seed)
 
 
 def numeric_class(cfg: ModelConfig, threads: int) -> str:
@@ -119,54 +123,33 @@ def make_hello(cfg: ModelConfig, fingerprint: str, ncls: str, credit: int) -> He
 # ---------------------------------------------------------------------------
 
 
-def _f2i(x: float) -> int:
-    return struct.unpack("<q", struct.pack("<d", float(x)))[0]
-
-
-def _i2f(i: int) -> float:
-    return struct.unpack("<d", struct.pack("<q", int(i)))[0]
-
-
 def penalties_active(p: SamplingParams) -> bool:
     return p.repetition_penalty != 1.0 or p.presence_penalty != 0.0 or p.frequency_penalty != 0.0
-
-
-def encode_session_params(p: SamplingParams, max_context: int) -> torch.Tensor:
-    """Vecteur I64 exact (bits float64) : température, top_k, top_p, min_p, pénalités, contexte."""
-    return torch.tensor([_f2i(p.temperature), int(p.top_k), _f2i(p.top_p), _f2i(p.min_p),
-                         _f2i(p.repetition_penalty), _f2i(p.presence_penalty),
-                         _f2i(p.frequency_penalty), int(max_context)], dtype=torch.int64)
-
-
-def encode_logit_bias(bias: dict[int, float]) -> torch.Tensor:
-    rows = [[int(k), _f2i(bias[k])] for k in sorted(bias)]
-    return torch.tensor(rows, dtype=torch.int64)
 
 
 def _malformed(msg: str) -> ProtocolError:
     return ProtocolError(ErrorCode.E_MALFORMED, msg)
 
 
-def decode_session_params(vec: Any, bias: Any, vocab: int) -> tuple[SamplingParams, int]:
-    """Décode et valide (types, plages) ; refuse toute valeur non finie ou hors bornes."""
-    if vec.dtype.kind != "i" or vec.shape != (SESSION_PARAMS_LEN,):
-        raise _malformed("SESSION_PARAMS doit être I64[8]")
-    v = [int(x) for x in vec]
-    logit_bias: dict[int, float] = {}
-    if bias is not None:
-        if bias.dtype.kind != "i" or bias.ndim != 2 or bias.shape[1] != 2:
-            raise _malformed("LOGIT_BIAS doit être I64[n, 2]")
-        if bias.shape[0] > min(MAX_LOGIT_BIAS_ENTRIES, vocab):
-            raise ProtocolError(ErrorCode.E_LIMIT, "LOGIT_BIAS trop grand")
-        for tid, bits in bias.tolist():
-            if not 0 <= tid < vocab or tid in logit_bias:
-                raise _malformed("LOGIT_BIAS : id hors vocabulaire ou dupliqué")
-            logit_bias[tid] = _i2f(bits)
-    p = SamplingParams(temperature=_i2f(v[0]), top_k=v[1], top_p=_i2f(v[2]), min_p=_i2f(v[3]),
-                       repetition_penalty=_i2f(v[4]), presence_penalty=_i2f(v[5]),
-                       frequency_penalty=_i2f(v[6]), logit_bias=logit_bias)
-    validate_params(p, "A")  # lève EngineError explicite si invalide
-    return p, v[7]
+def session_open_from_params(p: SamplingParams, max_context: int, numeric_class: str, manifest_sha256: str,
+                             *, option: OutputOption = OutputOption.A,
+                             privacy: PrivacyProfile = PrivacyProfile.LOCAL) -> SessionOpen:
+    """Corps SESSION_OPEN depuis des paramètres client (valeurs flottantes transmises bit à bit)."""
+    bias = tuple((int(k), float(p.logit_bias[k])) for k in sorted(p.logit_bias))
+    return SessionOpen(int(max_context), option, float(p.temperature), int(p.top_k), float(p.top_p),
+                       float(p.min_p), float(p.repetition_penalty), float(p.presence_penalty),
+                       float(p.frequency_penalty), int(p.seed), privacy, numeric_class, manifest_sha256, bias)
+
+
+def params_from_session_open(c: SessionOpen, vocab: int) -> SamplingParams:
+    """Paramètres validés (plages, ids de biais dans le vocabulaire) ; lève une erreur explicite."""
+    if any(tid >= vocab for tid, _ in c.logit_bias):
+        raise _malformed("logit_bias : id hors vocabulaire")
+    p = SamplingParams(temperature=c.temperature, top_k=c.top_k, top_p=c.top_p, min_p=c.min_p,
+                       repetition_penalty=c.repetition_penalty, presence_penalty=c.presence_penalty,
+                       frequency_penalty=c.frequency_penalty, logit_bias=dict(c.logit_bias), seed=c.seed)
+    validate_params(p, OutputOption(c.output_option).name)
+    return p
 
 
 def mask_bytes(mask: Any, vocab: int) -> bytes:
@@ -199,8 +182,23 @@ def parse_hostport(s: str) -> tuple[str, int]:
     return check_loopback(host), int(port)
 
 
+def _lost(msg: str) -> ProtocolError:
+    return ProtocolError(ErrorCode.E_PEER_LOST, msg)
+
+
+class FrameRefused(ProtocolError):
+    """Trame refusée sur son en-tête (plafond de session) ; le corps est consommé, le flux reste aligné."""
+
+    def __init__(self, code: ErrorCode, message: str, header: FrameHeader) -> None:
+        super().__init__(code, message)
+        self.header = header
+
+
 class Link:
-    """Socket TCP + trames : envoi sérialisé par verrou, lecture bornée par ``Limits``."""
+    """Socket TCP + trames : envoi sérialisé par verrou, lecture bornée par ``Limits``.
+
+    ``allowed_dtypes`` (fixé après le handshake) : dtypes négociés, tout autre est refusé au décodage.
+    """
 
     def __init__(self, sock: socket.socket, limits: Limits = DEFAULT_LIMITS) -> None:
         self.sock = sock
@@ -209,6 +207,7 @@ class Link:
         self.bytes_sent = 0
         self.bytes_received = 0
         self.closed = False
+        self.allowed_dtypes: Optional[frozenset] = None
 
     @classmethod
     def connect(cls, host: str, port: int, timeout: float, limits: Limits = DEFAULT_LIMITS) -> "Link":
@@ -216,7 +215,7 @@ class Link:
         try:
             sock = socket.create_connection((host, port), timeout=timeout)
         except OSError as e:
-            raise ProtocolError(ErrorCode.E_INTERNAL, f"connexion impossible: {type(e).__name__}") from None
+            raise _lost(f"connexion impossible: {type(e).__name__}") from None
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         return cls(sock, limits)
 
@@ -234,7 +233,7 @@ class Link:
                 self.sock.sendall(data)
             except OSError as e:
                 self.closed = True
-                raise ProtocolError(ErrorCode.E_INTERNAL, f"lien perdu: {type(e).__name__}") from None
+                raise _lost(f"lien perdu: {type(e).__name__}") from None
             self.bytes_sent += len(data)
 
     def _recv_exact(self, n: int) -> bytes:
@@ -243,20 +242,39 @@ class Link:
             try:
                 chunk = self.sock.recv(min(n - got, 1 << 20))
             except socket.timeout:
-                raise ProtocolError(ErrorCode.E_INTERNAL, "délai de lecture dépassé") from None
+                raise _lost("délai de lecture dépassé") from None
             except OSError as e:
                 self.closed = True
-                raise ProtocolError(ErrorCode.E_INTERNAL, f"lien perdu: {type(e).__name__}") from None
+                raise _lost(f"lien perdu: {type(e).__name__}") from None
             if not chunk:
                 self.closed = True
-                raise ProtocolError(ErrorCode.E_INTERNAL, "lien fermé par le pair")
+                raise _lost("lien fermé par le pair")
             parts.append(chunk)
             got += len(chunk)
         self.bytes_received += n
         return b"".join(parts)
 
-    def recv(self) -> Frame:
-        return read_frame(self._recv_exact, self.limits, NONE_ONLY)
+    def _discard(self, n: int) -> None:
+        """Consomme ``n`` octets par blocs bornés, sans les conserver."""
+        while n > 0:
+            k = min(n, _DISCARD_CHUNK)
+            self._recv_exact(k)
+            n -= k
+
+    def recv(self, on_header: Optional[Callable[[FrameHeader], None]] = None) -> Frame:
+        """Lit une trame ; ``on_header`` peut refuser (``FrameRefused``) avant lecture du corps."""
+        seen: list[FrameHeader] = []
+
+        def hook(h: FrameHeader) -> None:
+            seen.append(h)
+            if on_header is not None:
+                on_header(h)
+
+        try:
+            return read_frame(self._recv_exact, self.limits, NONE_ONLY, self.allowed_dtypes, hook)
+        except FrameRefused:
+            self._discard(seen[0].body_length)
+            raise
 
     def send_error(self, err: P2PError, ref_op: int = 0) -> None:
         msg = str(err)[:_ERR_MSG_MAX]
@@ -293,7 +311,9 @@ def handshake_initiator(link: Link, local: Hello) -> Negotiated:
         raise reply.control.to_exception()
     if reply.message_type is not MessageType.HELLO:
         raise _malformed("HELLO attendu")
-    return negotiate(local, reply.control, link.limits)
+    neg = negotiate(local, reply.control, link.limits)
+    link.allowed_dtypes = neg.dtypes
+    return neg
 
 
 def handshake_responder(link: Link, local: Hello,
@@ -309,6 +329,7 @@ def handshake_responder(link: Link, local: Hello,
     except P2PError as e:
         link.send_error(e)
         raise
+    link.allowed_dtypes = neg.dtypes
     link.send(Frame(MessageType.HELLO, control=local))
     return neg
 
@@ -332,7 +353,7 @@ class BlockingCredit:
             while not self.window.try_consume(1):
                 left = deadline - time.monotonic()
                 if self.dead:
-                    raise ProtocolError(ErrorCode.E_INTERNAL, "saut aval perdu")
+                    raise _lost("saut aval perdu")
                 if left <= 0:
                     raise ProtocolError(ErrorCode.E_BACKPRESSURE, "pas de crédit aval")
                 self._cond.wait(left)
@@ -346,6 +367,79 @@ class BlockingCredit:
         with self._cond:
             self.dead = True
             self._cond.notify_all()
+
+
+# ---------------------------------------------------------------------------
+# Plafonds par session et par type de message (§7.5)
+# ---------------------------------------------------------------------------
+
+DEFAULT_MAX_SESSION_BYTES = 256 * 1024 * 1024
+DEFAULT_MAX_TYPE_BYTES: dict[MessageType, int] = {
+    MessageType.ACTIVATION: DEFAULT_MAX_SESSION_BYTES,
+    MessageType.JOURNAL: 64 * 1024 * 1024,
+    MessageType.SESSION_OPEN: 64 * 1024,
+}
+DEFAULT_MAX_TRACKED_SESSIONS = 1024
+# Messages de lien : jamais imputés à une session (CANCEL doit toujours pouvoir libérer).
+LINK_MESSAGE_TYPES = frozenset({MessageType.HELLO, MessageType.CREDIT, MessageType.ERROR,
+                                MessageType.HEARTBEAT, MessageType.CANCEL})
+
+
+class SessionBudget:
+    """Octets reçus par session et par (session, type) ; refus ``E_LIMIT`` sans rien imputer."""
+
+    def __init__(self, max_session_bytes: int = DEFAULT_MAX_SESSION_BYTES,
+                 max_type_bytes: Optional[Mapping[MessageType, int]] = None,
+                 max_sessions: int = DEFAULT_MAX_TRACKED_SESSIONS) -> None:
+        caps = dict(DEFAULT_MAX_TYPE_BYTES if max_type_bytes is None else max_type_bytes)
+        for v in (max_session_bytes, max_sessions, *caps.values()):
+            if not isinstance(v, int) or isinstance(v, bool) or v < 1:
+                raise ValueError("plafonds de session : entiers >= 1 attendus")
+        self.max_session_bytes = max_session_bytes
+        self.max_type_bytes = {MessageType(k): v for k, v in caps.items()}
+        self.max_sessions = max_sessions
+        self._total: dict[bytes, int] = {}
+        self._by_type: dict[tuple[bytes, MessageType], int] = {}
+        self._lock = threading.Lock()
+
+    def charge(self, session_id: bytes, message_type: MessageType, nbytes: int) -> None:
+        mt = MessageType(message_type)
+        if mt in LINK_MESSAGE_TYPES:
+            return
+        sid = bytes(session_id)
+        with self._lock:
+            if sid not in self._total and len(self._total) >= self.max_sessions:
+                raise ProtocolError(ErrorCode.E_LIMIT, "trop de sessions suivies sur le lien")
+            total = self._total.get(sid, 0) + nbytes
+            typed = self._by_type.get((sid, mt), 0) + nbytes
+            if total > self.max_session_bytes:
+                raise ProtocolError(ErrorCode.E_LIMIT, f"plafond de session {self.max_session_bytes} octets")
+            cap = self.max_type_bytes.get(mt)
+            if cap is not None and typed > cap:
+                raise ProtocolError(ErrorCode.E_LIMIT, f"plafond {mt.name} par session {cap} octets")
+            self._total[sid] = total
+            self._by_type[(sid, mt)] = typed
+
+    def charge_header(self, hdr: FrameHeader) -> None:
+        """Impute la taille annoncée (en-tête + corps) avant toute lecture du corps."""
+        self.charge(hdr.session_id, hdr.message_type, HEADER_SIZE + hdr.body_length)
+
+    def release(self, session_id: bytes) -> None:
+        sid = bytes(session_id)
+        with self._lock:
+            self._total.pop(sid, None)
+            for k in [k for k in self._by_type if k[0] == sid]:
+                del self._by_type[k]
+
+    def used(self, session_id: bytes, message_type: Optional[MessageType] = None) -> int:
+        sid = bytes(session_id)
+        with self._lock:
+            if message_type is None:
+                return self._total.get(sid, 0)
+            return self._by_type.get((sid, MessageType(message_type)), 0)
+
+    def __len__(self) -> int:
+        return len(self._total)
 
 
 # ---------------------------------------------------------------------------
@@ -374,11 +468,23 @@ def _tensor_map(frame: Frame) -> dict[int, Any]:
 
 
 class StageWorker:
-    """Serveur d'étage : une partition, un moteur, un lien aval par lien amont."""
+    """Serveur d'étage : une partition, un moteur, un lien aval par lien amont.
+
+    ``manifest`` / ``trusted_keys`` : manifeste signé et clés de confiance (défaut : manifeste
+    et clé de développement, ``p2pinfer.devmodel``) ; ``weights`` : poids à charger (défaut :
+    poids déterministes de ``seed``). Tout est vérifié avant chargement dans le moteur.
+    """
 
     def __init__(self, cfg: ModelConfig, seed: int, start: int, end: int, *,
                  next_hop: Optional[tuple[str, int]] = None, credit: int = DEFAULT_CREDIT,
-                 threads: int = 1, timeout_s: float = 30.0, limits: Limits = DEFAULT_LIMITS) -> None:
+                 threads: int = 1, timeout_s: float = 30.0, limits: Limits = DEFAULT_LIMITS,
+                 manifest: Optional[Mapping[str, Any]] = None,
+                 trusted_keys: Optional[Mapping[str, Any]] = None,
+                 weights: Optional[Mapping[str, torch.Tensor]] = None,
+                 revoked_ids: Sequence[str] = (),
+                 budget_factory: Optional[Callable[[], SessionBudget]] = None,
+                 kv_budget_bytes: Optional[int] = DEFAULT_KV_BUDGET_BYTES,
+                 max_connections: int = MAX_CONNECTIONS) -> None:
         cfg.validate()
         spec = PartitionSpec(start, end, has_embedding=start == 0, has_head=end == cfg.n_layers)
         spec.validate(cfg)
@@ -390,15 +496,30 @@ class StageWorker:
             raise ProtocolError(ErrorCode.E_LIMIT, "crédit initial hors [1, 1024]")
         if next_hop is not None:
             check_loopback(next_hop[0])
+        if not isinstance(max_connections, int) or isinstance(max_connections, bool) or max_connections < 1:
+            raise ProtocolError(ErrorCode.E_LIMIT, "max_connections doit être >= 1")
+        self.max_connections = max_connections
+        self._active = 0
         self.cfg, self.spec, self.next_hop = cfg, spec, next_hop
         self.credit, self.timeout_s, self.limits = credit, timeout_s, limits
+        self.budget_factory = budget_factory or SessionBudget
+        # 1) manifeste : signature, validité, révocation, puis conformité à la configuration
+        if manifest is None:
+            manifest = dev_manifest(cfg, seed)
+        self.fingerprint = verify_manifest(manifest, dev_trusted_keys() if trusted_keys is None else trusted_keys,
+                                           revoked_ids)
+        check_architecture(manifest, cfg)
+        self.manifest = manifest
+        # 2) poids : chaque chunk vérifié contre le manifeste AVANT exécution (§6.4)
+        if weights is None:
+            weights = init_state_dict(cfg, seed)
+        verified = verify_partition_weights(manifest, cfg, spec, weights)
+        del weights
         torch.set_num_threads(threads)
         torch.use_deterministic_algorithms(True)
-        weights = init_state_dict(cfg, seed)
-        self.fingerprint = manifest_fingerprint(_manifest_for(cfg, seed, weights))
-        self.engine = TorchReferenceEngine()
-        self.engine.load_partition(cfg, spec, weights)
-        del weights
+        self.engine = TorchReferenceEngine(kv_budget_bytes)  # plafond KV global (E_NO_CAPACITY)
+        self.engine.load_partition(cfg, spec, verified)
+        del verified
         self.numeric_class = numeric_class(cfg, threads)
         if self.engine.numerical_class() != self.numeric_class:
             raise ProtocolError(ErrorCode.E_NUMERIC_CLASS, "classe numérique inattendue")
@@ -432,8 +553,26 @@ class StageWorker:
                 cid = self._conn_seq
             threading.Thread(target=self._run_conn, args=(sock, cid), daemon=True).start()
 
+    def close(self) -> None:
+        if self._server is not None:
+            self._server.close()
+
     def _run_conn(self, sock: socket.socket, cid: int) -> None:
-        _Connection(self, Link(sock, self.limits), cid).run()
+        link = Link(sock, self.limits)
+        with self._lock:
+            full = self._active >= self.max_connections
+            if not full:
+                self._active += 1
+        if full:  # plafond global : refus explicite avant toute allocation
+            link.settimeout(HANDSHAKE_TIMEOUT_S)
+            link.send_error(ProtocolError(ErrorCode.E_NO_CAPACITY, "trop de liens amont"))
+            link.close(linger=1.0)
+            return
+        try:
+            _Connection(self, link, cid).run()
+        finally:
+            with self._lock:
+                self._active -= 1
 
 
 class _Connection:
@@ -445,6 +584,7 @@ class _Connection:
         self.down_credit: Optional[BlockingCredit] = None
         self.recv_window = CreditWindow(w.credit)
         self.dedup = OperationDeduper()
+        self.budget = w.budget_factory()
         self.sessions: dict[bytes, _StageSession] = {}
         self.cancelling: set[bytes] = set()
         self.ops: dict[int, _OpStat] = {}
@@ -502,10 +642,30 @@ class _Connection:
 
     # -- lecture amont -----------------------------------------------------------------------
 
+    def _charge(self, hdr: FrameHeader) -> None:
+        try:
+            self.budget.charge_header(hdr)
+        except ProtocolError as e:
+            raise FrameRefused(e.code, str(e), hdr) from None
+
+    def _refuse(self, e: FrameRefused) -> None:
+        """Plafond de session dépassé : refus explicite, session abandonnée, lien conservé."""
+        h = e.header
+        self.up.send_error(e, h.operation_id)
+        if h.message_type is MessageType.ACTIVATION:
+            try:  # l'amont a consommé un crédit pour cette trame : il lui est rendu
+                self.up.send(Frame(MessageType.CREDIT, control=Credit(1)))
+            except P2PError:
+                pass
+        self.q.put(("cancel", Frame(MessageType.CANCEL, session_id=h.session_id, operation_id=h.operation_id)))
+
     def _reader_loop(self) -> None:
         while not self.closing:
             try:
-                f = self.up.recv()
+                f = self.up.recv(self._charge)
+            except FrameRefused as e:
+                self._refuse(e)
+                continue
             except P2PError as e:
                 if not self.up.closed:
                     self.up.send_error(e)  # trame invalide : refus explicite puis fermeture
@@ -518,6 +678,8 @@ class _Connection:
                                        f.operation_id)
                     continue
                 self.q.put(("act", f))
+            elif mt is MessageType.SESSION_OPEN:
+                self.q.put(("open", f))
             elif mt is MessageType.CANCEL:
                 sid = f.session_id
                 with self.lock:
@@ -546,13 +708,17 @@ class _Connection:
                 self._do_cancel(f)
                 continue
             try:
-                self._process(f)
+                if kind == "open":
+                    self._do_open(f)
+                else:
+                    self._process(f)
             except P2PError as e:
                 if e.code is not ErrorCode.E_CANCELLED:
                     self._fail_session(f.session_id)
                     self.up.send_error(e, f.operation_id)
             finally:
-                self._return_credit()
+                if kind == "act":
+                    self._return_credit()
 
     def _return_credit(self) -> None:
         try:
@@ -570,6 +736,7 @@ class _Connection:
     def _fail_session(self, sid: bytes) -> None:
         with self.lock:
             s = self.sessions.pop(sid, None)
+        self.budget.release(sid)
         if s is not None:
             self._release(s)
 
@@ -583,29 +750,41 @@ class _Connection:
         with self.lock:
             self.cancelling.discard(f.session_id)
 
-    def _open_session(self, f: Frame, tm: dict[int, Any]) -> _StageSession:
-        if f.phase is not Phase.PREFILL or f.sequence_id != 0 or f.index != 0:
-            raise ProtocolError(ErrorCode.E_INVALID_STATE, "session inconnue : PREFILL au pas 0 attendu")
-        if SESSION_PARAMS not in tm:
-            raise _malformed("SESSION_PARAMS manquant à l'ouverture")
-        bias = tm.get(LOGIT_BIAS)
-        params, max_ctx = decode_session_params(
-            tensor_to_numpy(tm[SESSION_PARAMS]), None if bias is None else tensor_to_numpy(bias),
-            self.w.cfg.vocab_size)
-        s = _StageSession(f"c{self.cid}-{f.session_id.hex()}", params, max_ctx)
-        if PROMPT_HISTORY in tm:
-            h = tensor_to_numpy(tm[PROMPT_HISTORY])
-            if h.dtype.kind != "i" or h.ndim != 1 or h.min() < 0 or h.max() >= self.w.cfg.vocab_size:
-                raise _malformed("PROMPT_HISTORY invalide")
-            s.history = [int(x) for x in h]
-        self.w.engine.kv_reserve(s.key, max_ctx)  # vérifie la capacité avant d'allouer
+    def _do_open(self, f: Frame) -> None:
+        """SESSION_OPEN : vérifie, réserve le KV, relaie vers l'aval (ou acquitte si dernier étage)."""
+        c: SessionOpen = f.control
+        sid = f.session_id
         with self.lock:
-            self.sessions[f.session_id] = s
-        return s
+            if sid in self.cancelling:
+                return
+            exists, n_open = sid in self.sessions, len(self.sessions)
+        if not self.dedup.register(f.operation_id):
+            return  # doublon : session déjà traitée
+        if exists:
+            raise ProtocolError(ErrorCode.E_INVALID_STATE, "session déjà ouverte")
+        if n_open >= MAX_SESSIONS_PER_LINK:
+            raise ProtocolError(ErrorCode.E_NO_CAPACITY, "trop de sessions ouvertes sur le lien")
+        if c.manifest_sha256 != self.w.fingerprint:
+            raise ProtocolError(ErrorCode.E_MANIFEST_MISMATCH, "empreinte de manifeste de session différente")
+        if c.numeric_class != self.w.numeric_class:
+            raise ProtocolError(ErrorCode.E_NUMERIC_CLASS, "classe numérique de session différente")
+        if c.output_option is not OutputOption.A:
+            raise ProtocolError(ErrorCode.E_UNSUPPORTED, f"option de sortie {c.output_option.name} non supportée")
+        # Profil 0 : toute la chaîne est sur la boucle locale de l'utilisateur, chaque niveau
+        # de confidentialité (§12.4) est donc tenu ; l'énumération est validée au décodage.
+        params = params_from_session_open(c, self.w.cfg.vocab_size)
+        s = _StageSession(f"c{self.cid}-{sid.hex()}", params, c.max_context)
+        self.w.engine.kv_reserve(s.key, c.max_context)  # vérifie la capacité avant d'allouer
+        with self.lock:
+            self.sessions[sid] = s
+        if self.down is not None:
+            self.down.send(f)
+        else:
+            self.up.send(Frame(MessageType.SESSION_ACK, sid, f.operation_id, control=SessionAck(c.max_context)))
 
     def _check_tensors(self, f: Frame, tm: dict[int, Any]) -> None:
         main = TOKEN_IDS if self.w.spec.has_embedding else RESIDUAL
-        allowed = {main} | ({SESSION_PARAMS, LOGIT_BIAS, PROMPT_HISTORY} if f.sequence_id == 0 else set())
+        allowed = {main} | ({PROMPT_HISTORY} if f.sequence_id == 0 else set())
         if main not in tm or not set(tm) <= allowed:
             raise _malformed("tenseurs de frontière inattendus pour cet étage")
         if f.sampling is None:
@@ -622,12 +801,20 @@ class _Connection:
             return  # session en cours d'annulation : trame abandonnée
         if not self.dedup.register(f.operation_id):
             return  # doublon : jamais réappliqué au KV
+        if s is None:
+            raise ProtocolError(ErrorCode.E_INVALID_STATE, "session inconnue : SESSION_OPEN attendu")
         tm = _tensor_map(f)
         self._check_tensors(f, tm)
-        if s is None:
-            s = self._open_session(f, tm)
-        elif f.sequence_id != s.next_seq:
+        if f.sequence_id != s.next_seq:
             raise ProtocolError(ErrorCode.E_INVALID_STATE, f"sequence_id {f.sequence_id} != {s.next_seq}")
+        if s.next_seq == 0:
+            if f.phase is not Phase.PREFILL or f.index != 0:
+                raise ProtocolError(ErrorCode.E_INVALID_STATE, "PREFILL à la position 0 attendu au pas 0")
+            if PROMPT_HISTORY in tm:
+                h = tensor_to_numpy(tm[PROMPT_HISTORY])
+                if h.dtype.kind != "i" or h.ndim != 1 or h.min() < 0 or h.max() >= self.w.cfg.vocab_size:
+                    raise _malformed("PROMPT_HISTORY invalide")
+                s.history = [int(x) for x in h]
         elif f.phase is not Phase.DECODE:
             raise ProtocolError(ErrorCode.E_INVALID_STATE, "DECODE attendu après le pas 0")
         main = TOKEN_IDS if self.w.spec.has_embedding else RESIDUAL
@@ -644,7 +831,8 @@ class _Connection:
 
     def _forward(self, f: Frame, tm: dict[int, Any], residual: torch.Tensor, compute_ns: int) -> None:
         tensors = [tensor_from_array(RESIDUAL, residual, self.w.limits)]
-        tensors += [tm[k] for k in (SESSION_PARAMS, LOGIT_BIAS, PROMPT_HISTORY) if k in tm]
+        if PROMPT_HISTORY in tm:
+            tensors.append(tm[PROMPT_HISTORY])
         out = Frame(MessageType.ACTIVATION, f.session_id, f.operation_id, f.sequence_id, f.index, f.phase,
                     tuple(tensors), f.sampling, f.token_mask)
         data = encode_frame(out, self.w.limits, NONE_ONLY)
@@ -658,6 +846,8 @@ class _Connection:
         st: SamplingState = f.sampling
         if st.draw_index != 0:
             raise _malformed("draw_index doit valoir 0 (option A)")
+        if st.seed != s.params.seed:
+            raise _malformed("graine différente de celle de SESSION_OPEN")
         p = s.params
         params = SamplingParams(p.temperature, p.top_k, p.top_p, p.min_p, p.repetition_penalty,
                                 p.presence_penalty, p.frequency_penalty, p.logit_bias, st.seed)
@@ -686,7 +876,7 @@ class _Connection:
             except P2PError:
                 if not self.closing:
                     self.down_credit.kill()
-                    self.up.send_error(ProtocolError(ErrorCode.E_INTERNAL, "saut aval perdu"))
+                    self.up.send_error(_lost("saut aval perdu"))
                     self.closing = True
                     self.up.close()  # débloque le lecteur amont
                 return
@@ -697,6 +887,8 @@ class _Connection:
                 elif mt is MessageType.ERROR:
                     with self.lock:
                         self.ops.pop(f.control.ref_operation_id, None)
+                    self.up.send(f)
+                elif mt is MessageType.SESSION_ACK:
                     self.up.send(f)
                 elif mt is MessageType.ACTIVATION:
                     self.up.send(self._relay_reply(f))
@@ -797,6 +989,20 @@ def _watch_stdin() -> None:
         os._exit(0)
 
 
+def _load_trusted_keys(path: Path) -> dict[str, bytes]:
+    """Liste de confiance : objet JSON {key_id: 64 caractères hex}."""
+    try:
+        obj = json.loads(path.read_bytes()[:1 << 16].decode("utf-8"))
+        if not isinstance(obj, dict) or not 1 <= len(obj) <= 64:
+            raise ValueError
+        keys = {str(k): bytes.fromhex(v) for k, v in obj.items() if isinstance(v, str)}
+        if len(keys) != len(obj) or any(len(v) != 32 for v in keys.values()):
+            raise ValueError
+    except (ValueError, UnicodeDecodeError):
+        raise ProtocolError(ErrorCode.E_UNTRUSTED, "liste de clés de confiance invalide") from None
+    return keys
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Worker d'étage du pipeline local (profil 0)")
     ap.add_argument("--seed", type=int, required=True)
@@ -809,6 +1015,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--credit", type=int, default=DEFAULT_CREDIT)
     ap.add_argument("--threads", type=int, default=1)
+    ap.add_argument("--manifest", default=None, help="manifeste signé (JSON) ; défaut : manifeste de dev")
+    ap.add_argument("--trusted-keys", default=None, help="JSON {key_id: clé publique Ed25519 hex}")
     ap.add_argument("--no-stdin-watch", action="store_true")
     a = ap.parse_args(argv)
 
@@ -822,7 +1030,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             raise _malformed("port ou threads hors bornes")
         cfg = ModelConfig(n_layers=a.n_layers, dtype=a.dtype)
         nxt = parse_hostport(a.next) if a.next else None
-        w = StageWorker(cfg, a.seed, a.start, a.end, next_hop=nxt, credit=a.credit, threads=a.threads)
+        if a.manifest and not a.trusted_keys:
+            # manifeste externe : jamais de confiance implicite en la clé de dev publique
+            raise ProtocolError(ErrorCode.E_UNTRUSTED, "--manifest exige --trusted-keys")
+        manifest = load_manifest(Path(a.manifest).read_bytes()) if a.manifest else None
+        keys = _load_trusted_keys(Path(a.trusted_keys)) if a.trusted_keys else None
+        w = StageWorker(cfg, a.seed, a.start, a.end, next_hop=nxt, credit=a.credit, threads=a.threads,
+                        manifest=manifest, trusted_keys=keys)
         host, port = w.bind(a.host, a.port)
     except P2PError as e:
         emit({"event": "error", "code": e.code.value, "message": str(e)[:_ERR_MSG_MAX]})

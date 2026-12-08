@@ -4,7 +4,8 @@ Le client possède l'historique de tokens et la machine à états de session (§
 est réclamé puis confirmé dans le ``TokenLedger`` ; après une panne, la session passe en FAILED
 mais ``export_state`` rend l'historique confirmé (contigu, sans doublon).
 
-Génération sans tokenizer, à partir d'ids : un PREFILL du prompt puis ``N - 1`` pas DECODE.
+Génération sans tokenizer, à partir d'ids : SESSION_OPEN (paramètres exacts, attente de
+SESSION_ACK de toute la chaîne), un PREFILL du prompt puis ``N - 1`` pas DECODE.
 Convention d'aléa : le token généré d'indice ``i`` (0 = premier) utilise
 ``prf_uniform(seed, session_id, i, 0)`` ; les pénalités portent sur prompt + tokens générés.
 
@@ -27,15 +28,15 @@ from p2pinfer.engine import TorchReferenceEngine
 from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
 from p2pinfer.model import ModelConfig, PartitionSpec, init_state_dict
 from p2pinfer.protocol import (
-    Frame, MessageType, Negotiated, Phase, SamplingState, TokenMask, CreditWindow,
+    Frame, MessageType, Negotiated, Phase, PrivacyProfile, SamplingState, TokenMask, CreditWindow,
     tensor_from_array, tensor_to_numpy,
 )
 from p2pinfer.sampling import SamplingParams, sample_option_a, validate_params
 from p2pinfer.session import Session, SessionState
 from p2pinfer.worker import (
-    HOP_STATS, HOP_STATS_COLS, LOGIT_BIAS, LOOPBACK, MAX_HOPS, PROMPT_HISTORY, SAMPLED_TOKEN,
-    SESSION_PARAMS, TOKEN_IDS, Link, encode_logit_bias, encode_session_params, handshake_initiator,
-    local_fingerprint, make_hello, mask_bytes, numeric_class, penalties_active,
+    HOP_STATS, HOP_STATS_COLS, LOOPBACK, MAX_HOPS, PROMPT_HISTORY, SAMPLED_TOKEN, TOKEN_IDS, Link,
+    handshake_initiator, local_fingerprint, make_hello, mask_bytes, numeric_class, penalties_active,
+    session_open_from_params,
 )
 
 LAST_STAGE_OWNER = "last-stage"
@@ -58,6 +59,7 @@ class PipelineConfig:
     host: str = LOOPBACK
     timeout_s: float = DEFAULT_TIMEOUT_S
     initial_credit: int = 4
+    privacy: PrivacyProfile = PrivacyProfile.LOCAL  # profil 0 : tout reste sur la machine
 
     @classmethod
     def for_local_model(cls, cfg: ModelConfig, seed: int, port: int, threads: int = 1,
@@ -179,16 +181,40 @@ class PipelineClient:
         self._op += 1
         return self._op
 
-    def _pump(self, sid: bytes, expect_op: Optional[int], token_index: int) -> Optional[tuple[int, np.ndarray]]:
-        """Traite une trame entrante ; renvoie (token, stats) si c'est la réponse attendue."""
+    def _recv_control(self) -> Optional[Frame]:
+        """Lit une trame ; traite CREDIT et ERROR, rend les autres."""
         assert self.link is not None and self._credit is not None
         f = self.link.recv()
-        mt = f.message_type
-        if mt is MessageType.CREDIT:
+        if f.message_type is MessageType.CREDIT:
             self._credit.grant(f.control.credits)
             return None
-        if mt is MessageType.ERROR:
+        if f.message_type is MessageType.ERROR:
             raise f.control.to_exception()
+        return f
+
+    def _open_session(self, sid: bytes, params: SamplingParams, max_context: int) -> None:
+        """SESSION_OPEN puis attente du SESSION_ACK de toute la chaîne."""
+        assert self.link is not None
+        op = self._next_op()
+        body = session_open_from_params(params, max_context, self.config.numeric_class,
+                                        self.config.manifest_sha256, privacy=self.config.privacy)
+        self.link.send(Frame(MessageType.SESSION_OPEN, sid, op, control=body))
+        while True:
+            f = self._recv_control()
+            if f is None or (f.message_type is MessageType.ACTIVATION and f.operation_id in self._done_ops):
+                continue
+            if f.message_type is not MessageType.SESSION_ACK or f.operation_id != op or f.session_id != sid:
+                raise _err(ErrorCode.E_MALFORMED, "SESSION_ACK attendu")
+            if f.control.max_context != max_context:
+                raise _err(ErrorCode.E_MALFORMED, "SESSION_ACK : contexte différent de la demande")
+            return
+
+    def _pump(self, sid: bytes, expect_op: Optional[int], token_index: int) -> Optional[tuple[int, np.ndarray]]:
+        """Traite une trame entrante ; renvoie (token, stats) si c'est la réponse attendue."""
+        f = self._recv_control()
+        if f is None:
+            return None
+        mt = f.message_type
         if mt is not MessageType.ACTIVATION:
             raise _err(ErrorCode.E_MALFORMED, f"{mt.name} inattendu")
         if f.operation_id in self._done_ops:
@@ -257,9 +283,15 @@ class PipelineClient:
         s = Session(sid.hex(), now(), summary, params.seed, max_tokens=max(N, 1))
         self._session = s
         self._cancel_requested = False
-        for st, why in ((SessionState.ADMITTING, "admit"), (SessionState.LOADING, "load"),
-                        (SessionState.READY, "link_ready")):
-            s.transition(st, why, now())
+        s.transition(SessionState.ADMITTING, "admit", now())
+        try:
+            self._open_session(sid, params, P + N - 1)
+        except P2PError as e:
+            s.transition(SessionState.REJECTED, e.code.value.lower(), now())
+            self._send_cancel(sid)  # libère les étages qui ont déjà réservé
+            raise
+        s.transition(SessionState.LOADING, "session_ack", now())
+        s.transition(SessionState.READY, "link_ready", now())
         mask = None
         if params.allowed_mask is not None:
             mask = TokenMask(cfg.vocab_size, mask_bytes(params.allowed_mask, cfg.vocab_size))
@@ -280,9 +312,6 @@ class PipelineClient:
                 s.claim_token(i, LAST_STAGE_OWNER, str(op))
                 tensors = [tensor_from_array(TOKEN_IDS, torch.tensor(inputs, dtype=torch.int64))]
                 if i == 0:
-                    tensors.append(tensor_from_array(SESSION_PARAMS, encode_session_params(params, P + N - 1)))
-                    if params.logit_bias:
-                        tensors.append(tensor_from_array(LOGIT_BIAS, encode_logit_bias(params.logit_bias)))
                     if penalties_active(params):
                         tensors.append(tensor_from_array(PROMPT_HISTORY, torch.tensor(prompt, dtype=torch.int64)))
                 frame = Frame(MessageType.ACTIVATION, sid, op, i, pos, phase, tuple(tensors),

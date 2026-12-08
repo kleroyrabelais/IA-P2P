@@ -321,6 +321,151 @@
       }
     },
     {
+      "name": "session_open",
+      "file": "session_open.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "SESSION_OPEN",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 16,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": false,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": {
+          "kind": "SESSION_OPEN",
+          "max_context": 128,
+          "output_option": "A",
+          "privacy": "PRIVATE",
+          "top_k": 40,
+          "seed": 18446744073709551614,
+          "f64_bits": {
+            "temperature": "3fe999999999999a",
+            "top_p": "3feccccccccccccd",
+            "min_p": "0000000000000000",
+            "repetition_penalty": "3ff4cccccccccccd",
+            "presence_penalty": "8000000000000000",
+            "frequency_penalty": "3fc999999999999a"
+          },
+          "logit_bias": [
+            [
+              7,
+              "4008000000000000"
+            ],
+            [
+              9,
+              "c049000000000000"
+            ],
+            [
+              255,
+              "0000000000000001"
+            ]
+          ],
+          "numeric_class": "torch-cpu-bf16-v1",
+          "manifest_sha256": "9f2ab04aba336ecf1559567c835dbd5ff2604cd9730a4677f309f72bed37fa83"
+        }
+      }
+    },
+    {
+      "name": "session_open_greedy_no_bias",
+      "file": "session_open_greedy_no_bias.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "SESSION_OPEN",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 17,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": false,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": {
+          "kind": "SESSION_OPEN",
+          "max_context": 128,
+          "output_option": "A",
+          "privacy": "LOCAL",
+          "top_k": 0,
+          "seed": 0,
+          "f64_bits": {
+            "temperature": "0000000000000000",
+            "top_p": "3ff0000000000000",
+            "min_p": "0000000000000000",
+            "repetition_penalty": "3ff0000000000000",
+            "presence_penalty": "0000000000000000",
+            "frequency_penalty": "0000000000000000"
+          },
+          "logit_bias": [],
+          "numeric_class": "torch-cpu-bf16-v1",
+          "manifest_sha256": "9f2ab04aba336ecf1559567c835dbd5ff2604cd9730a4677f309f72bed37fa83"
+        }
+      }
+    },
+    {
+      "name": "session_ack",
+      "file": "session_ack.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "SESSION_ACK",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 16,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": false,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": {
+          "kind": "SESSION_ACK",
+          "max_context": 132
+        }
+      }
+    },
+    {
+      "name": "error_peer_lost",
+      "file": "error_peer_lost.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "ERROR",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 18,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": false,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": {
+          "kind": "ERROR",
+          "code": "E_PEER_LOST",
+          "ref_operation_id": 16,
+          "message": "saut aval perdu"
+        }
+      }
+    },
+    {
       "name": "bad_magic",
       "file": "bad_magic.bin",
       "valid": false,
@@ -689,6 +834,120 @@
       ],
       "error_code": "E_MALFORMED",
       "expected": null
+    },
+    {
+      "name": "session_open_nan_temperature",
+      "file": "session_open_nan_temperature.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "session_open_inf_top_p",
+      "file": "session_open_inf_top_p.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "session_open_unknown_option",
+      "file": "session_open_unknown_option.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "session_open_unknown_privacy",
+      "file": "session_open_unknown_privacy.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "session_open_bias_unsorted",
+      "file": "session_open_bias_unsorted.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "session_open_bias_too_many",
+      "file": "session_open_bias_too_many.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "session_open_bias_truncated",
+      "file": "session_open_bias_truncated.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "session_open_zero_session_id",
+      "file": "session_open_zero_session_id.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "session_open_without_control",
+      "file": "session_open_without_control.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "session_ack_zero_context",
+      "file": "session_ack_zero_context.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "dtype_not_negotiated",
+      "file": "dtype_not_negotiated.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_NUMERIC_CLASS",
+      "expected": null,
+      "allowed_dtypes": [
+        "BF16",
+        "I64"
+      ]
     }
   ]
 }

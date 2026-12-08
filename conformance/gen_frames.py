@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT.parent / "src"))
 
 from p2pinfer.errors import ErrorCode  # noqa: E402
 from p2pinfer.protocol import (  # noqa: E402
-    MAGIC, Compression, Credit, DType, ErrorMessage, Frame, FrameTensor, Hello, MessageType, Phase,
-    SamplingState, TokenMask, encode_frame,
+    MAGIC, Compression, Credit, DType, ErrorMessage, Frame, FrameTensor, Hello, MessageType, OutputOption,
+    Phase, PrivacyProfile, SamplingState, SessionAck, SessionOpen, TokenMask, encode_frame,
 )
 
 OUT = ROOT / "frames"
@@ -41,6 +41,17 @@ def describe(f: Frame) -> dict:
                 "initial_credit": c.initial_credit}
     elif isinstance(c, Credit):
         ctrl = {"kind": "CREDIT", "credits": c.credits}
+    elif isinstance(c, SessionOpen):
+        ctrl = {"kind": "SESSION_OPEN", "max_context": c.max_context,
+                "output_option": OutputOption(c.output_option).name, "privacy": PrivacyProfile(c.privacy).name,
+                "top_k": c.top_k, "seed": c.seed,
+                "f64_bits": {k: struct.pack(">d", getattr(c, k)).hex() for k in (
+                    "temperature", "top_p", "min_p", "repetition_penalty", "presence_penalty",
+                    "frequency_penalty")},
+                "logit_bias": [[t, struct.pack(">d", v).hex()] for t, v in c.logit_bias],
+                "numeric_class": c.numeric_class, "manifest_sha256": c.manifest_sha256}
+    elif isinstance(c, SessionAck):
+        ctrl = {"kind": "SESSION_ACK", "max_context": c.max_context}
     elif isinstance(c, ErrorMessage):
         ctrl = {"kind": "ERROR", "code": c.code.value, "ref_operation_id": c.ref_operation_id, "message": c.message}
     else:
@@ -86,6 +97,20 @@ def _hello() -> Hello:
                  512, "torch-cpu-bf16-v1", SHA, DType.BF16, 16)
 
 
+def _session_open(**kw) -> SessionOpen:
+    base = dict(max_context=128, output_option=OutputOption.A, temperature=0.8, top_k=40, top_p=0.9,
+                min_p=0.0, repetition_penalty=1.3, presence_penalty=-0.0, frequency_penalty=0.2,
+                seed=(1 << 64) - 2, privacy=PrivacyProfile.PRIVATE, numeric_class="torch-cpu-bf16-v1",
+                manifest_sha256=SHA, logit_bias=((7, 3.0), (9, -50.0), (255, 5e-324)))
+    base.update(kw)
+    return SessionOpen(**base)
+
+
+# Décalages dans une trame SESSION_OPEN : en-tête 60 + longueur de contrôle 4.
+_SO = 64
+_SO_OPTION, _SO_PRIVACY, _SO_TEMP, _SO_NBIAS = _SO + 4, _SO + 5, _SO + 18, _SO + 98
+
+
 def _valid() -> list[tuple[str, Frame, list[str]]]:
     bf = np.array([0x3F80, 0xBF80, 0x0001, 0x8000, 0x7F7F, 0x4049, 0x0000, 0xC2F7], dtype="<u2").tobytes()
     f32 = (np.arange(16, dtype="<f4") / 7).tobytes()
@@ -112,10 +137,22 @@ def _valid() -> list[tuple[str, Frame, list[str]]]:
                                      control=ErrorMessage(ErrorCode.E_BACKPRESSURE, 7, "file saturée")), ["NONE"]),
         ("heartbeat", Frame(MessageType.HEARTBEAT, SID, 14), ["NONE"]),
         ("cancel_crc", Frame(MessageType.CANCEL, SID, 15, checksum=True), ["NONE"]),
+        ("session_open", Frame(MessageType.SESSION_OPEN, SID, 16, control=_session_open()), ["NONE"]),
+        ("session_open_greedy_no_bias", Frame(MessageType.SESSION_OPEN, SID, 17, control=_session_open(
+            temperature=0.0, top_k=0, top_p=1.0, repetition_penalty=1.0, presence_penalty=0.0,
+            frequency_penalty=0.0, seed=0, privacy=PrivacyProfile.LOCAL, logit_bias=())), ["NONE"]),
+        ("session_ack", Frame(MessageType.SESSION_ACK, SID, 16, control=SessionAck(132)), ["NONE"]),
+        ("error_peer_lost", Frame(MessageType.ERROR, SID, 18,
+                                  control=ErrorMessage(ErrorCode.E_PEER_LOST, 16, "saut aval perdu")), ["NONE"]),
     ]
 
 
-def _invalid() -> list[tuple[str, bytes, str, list[str]]]:
+def _invalid() -> list[tuple]:
+    """(nom, octets, code, compressions[, dtypes négociés])."""
+    return [v if len(v) == 5 else (*v, None) for v in _invalid_raw()]
+
+
+def _invalid_raw() -> list[tuple]:
     t = raw_tensor()
     nan = raw_tensor(payload=np.array([1.0, np.nan], dtype="<f4").tobytes())
     inf_bf = raw_tensor(dtype=2, dims=(2,), payload=np.array([0x3F80, 0x7F80], dtype="<u2").tobytes())
@@ -125,7 +162,17 @@ def _invalid() -> list[tuple[str, bytes, str, list[str]]]:
     err_body = struct.pack("<I", 1 + 8 + 2) + bytes([200]) + struct.pack("<QH", 0, 0)
     mask_bad = struct.pack("<I", 4) + bytes([0x10])  # bit 4 hors de n_bits=4
     good = raw_frame(body=t)
-    M, L, V, U = "E_MALFORMED", "E_LIMIT", "E_VERSION", "E_UNSUPPORTED"
+    so = encode_frame(Frame(MessageType.SESSION_OPEN, SID, 16, control=_session_open()))
+
+    def so_patch(off: int, raw: bytes) -> bytes:
+        d = bytearray(so)
+        d[off:off + len(raw)] = raw
+        return bytes(d)
+    first, second = so[_SO_NBIAS + 4:_SO_NBIAS + 16], so[_SO_NBIAS + 16:_SO_NBIAS + 28]
+    so_zero_sid = bytearray(so)
+    so_zero_sid[8:24] = bytes(16)
+    ack_zero = encode_frame(Frame(MessageType.SESSION_ACK, SID, 16, control=SessionAck(1)))[:-4] + bytes(4)
+    M, L, V, U, N = "E_MALFORMED", "E_LIMIT", "E_VERSION", "E_UNSUPPORTED", "E_NUMERIC_CLASS"
     return [
         ("bad_magic", raw_frame(body=t, magic=b"XXXX"), M, ["NONE"]),
         ("bad_version", raw_frame(body=t, version=2), V, ["NONE"]),
@@ -166,6 +213,17 @@ def _invalid() -> list[tuple[str, bytes, str, list[str]]]:
          M, ["NONE"]),
         ("mask_too_big", raw_frame(body=t + struct.pack("<I", (1 << 18) + 1), flags=0x2), L, ["NONE"]),
         ("sampling_truncated", raw_frame(body=t + bytes(10), flags=0x1), M, ["NONE"]),
+        ("session_open_nan_temperature", so_patch(_SO_TEMP, struct.pack("<d", float("nan"))), M, ["NONE"]),
+        ("session_open_inf_top_p", so_patch(_SO_TEMP + 8, struct.pack("<d", float("inf"))), M, ["NONE"]),
+        ("session_open_unknown_option", so_patch(_SO_OPTION, bytes([5])), M, ["NONE"]),
+        ("session_open_unknown_privacy", so_patch(_SO_PRIVACY, bytes([0])), M, ["NONE"]),
+        ("session_open_bias_unsorted", so_patch(_SO_NBIAS + 4, second + first), M, ["NONE"]),
+        ("session_open_bias_too_many", so_patch(_SO_NBIAS, struct.pack("<I", 1025)), L, ["NONE"]),
+        ("session_open_bias_truncated", so_patch(_SO_NBIAS, struct.pack("<I", 1000)), M, ["NONE"]),
+        ("session_open_zero_session_id", bytes(so_zero_sid), M, ["NONE"]),
+        ("session_open_without_control", raw_frame(mt=11, tc=0, phase=0), M, ["NONE"]),
+        ("session_ack_zero_context", ack_zero, M, ["NONE"]),
+        ("dtype_not_negotiated", raw_frame(body=t), N, ["NONE"], ["BF16", "I64"]),
     ]
 
 
@@ -177,11 +235,14 @@ def build_vectors() -> tuple[list[dict], dict[str, bytes]]:
         files[fn] = encode_frame(frame, allowed_compressions=frozenset(Compression[c] for c in comps))
         index.append({"name": name, "file": fn, "valid": True, "allowed_compressions": comps,
                       "error_code": None, "expected": describe(frame)})
-    for name, data, code, comps in _invalid():
+    for name, data, code, comps, dtypes in _invalid():
         fn = f"{name}.bin"
         files[fn] = data
-        index.append({"name": name, "file": fn, "valid": False, "allowed_compressions": comps,
-                      "error_code": code, "expected": None})
+        entry = {"name": name, "file": fn, "valid": False, "allowed_compressions": comps,
+                 "error_code": code, "expected": None}
+        if dtypes is not None:
+            entry["allowed_dtypes"] = dtypes  # dtypes négociés (Negotiated.dtypes)
+        index.append(entry)
     return index, files
 
 
