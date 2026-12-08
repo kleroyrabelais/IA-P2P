@@ -1,0 +1,10 @@
+{
+  "kat_version": 1,
+  "references": {
+    "reference_bfloat16.json": "torch-ref-0.1/cpu/bfloat16/batch1-fixed",
+    "reference_float32.json": "torch-ref-0.1/cpu/float32/batch1-fixed"
+  },
+  "trusted_keys": {
+    "test-only-kat-publisher": "988a7aad9e67c3b66cb84b2c3df5df01e8265504c6d24d40cca543116052e3d0"
+  }
+}

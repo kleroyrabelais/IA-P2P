@@ -1,17 +1,49 @@
-"""Échantillonneur de l'option de sortie A (CDC §9.5, §9.6, §9.9).
+"""Échantillonneur de l'option de sortie A (CDC §9.5, §9.6, §9.7, §9.9).
 
-Pipeline normatif de ``sample_option_a`` (tout en float64, indices de vocabulaire ``[0, V)``) :
+Pipeline normatif de ``sample_option_a`` (``SAMPLER_VERSION = 1``, indices ``[0, V)``) :
 
-1. ``z = logits + logit_bias`` (biais envoyé à l'ouverture de session) ;
+1. ``z = float64(logits) + logit_bias`` (biais envoyé à l'ouverture, ajoutés par id croissant) ;
 2. pénalité de répétition (style HF) sur tout token présent dans l'historique :
    ``z = z / r`` si ``z > 0`` sinon ``z * r`` ;
 3. ``z -= presence_penalty * (count > 0) + frequency_penalty * count`` (style OpenAI) ;
 4. masque de tokens autorisés : ``z = -inf`` hors masque ;
 5. ``temperature == 0`` : glouton, argmax avec égalités départagées par le plus petit id ;
-6. sinon ``p = softmax(z / T)``, calculé comme ``exp((z - max(z)) / T)`` normalisé, puis, dans l'ordre (prob décroissante, id croissant) :
-   top-k (0 = inactif), renormalisation, top-p (plus petit préfixe de masse cumulée ≥ top_p,
-   1.0 = inactif), min-p (garde ``p >= min_p * p_max``, 0 = inactif), renormalisation ;
-7. tirage par CDF inverse dans ce même ordre avec ``u = prf_uniform(seed, session, token_index, 0)``.
+6. sinon poids **entiers** ``w = W(z)`` (voir ci-dessous), puis, dans l'ordre canonique
+   (``z`` décroissant, id croissant) : top-k (0 = inactif) ; top-p : on retire tout token dont
+   la masse cumulée *avant* lui vérifie ``before >= ceil(top_p * total)`` (1.0 = inactif) ;
+   min-p : on garde ``w >= ceil(min_p * max(w))`` (0 = inactif). ``top_p`` et ``min_p`` sont
+   lus comme rationnels dyadiques exacts ; ``ceil`` est calculé en entiers ;
+7. tirage par CDF inverse entière dans l'ordre canonique : ``m = prf_uint53(seed, session,
+   token_index, 0)``, ``thr = floor(m * total / 2**53)``, token = premier ``i`` avec
+   ``cdf_i > thr``.
+
+Indépendance de plate-forme (normatif)
+--------------------------------------
+Seules des opérations IEEE-754 binary64 **exactement spécifiées** (``+ - * /``, comparaisons,
+``floor``, mise à l'échelle par puissance de 2 ; arrondi au plus proche pair, sans contraction
+FMA ni précision étendue) et de l'arithmétique entière interviennent. ``exp``/``log`` de la libm
+ne sont jamais utilisés : la décision ne dépend donc que des octets des logits, des paramètres
+et du tirage PRF, identique sur toute plate-forme IEEE-754.
+Le dépassement progressif (sous-normaux) est obligatoire : un mode FTZ/DAZ actif (ex.
+``torch.set_flush_denormal(True)``) est détecté et refusé (``E_NUMERIC_CLASS``), jamais
+toléré en silence. Conversion des logits en float64 exacte, faite par numpy dans le fil appelant.
+
+Poids ``W(z)`` en virgule fixe, avec ``zmax = max(z)`` et ``WB = 62 - bit_length(V)`` :
+
+* ``t = ((z - zmax) / T) * LOG2E`` en binary64 (``LOG2E = 0x1.71547652b82fep+0``) ;
+  si ``t <= -96`` (ou ``-inf``) le poids est 0 ;
+* ``q = floor(t * 2**32)`` (entier ≤ 0), ``n = q >> 32`` (≤ 0), ``f = q & 0xFFFFFFFF`` ;
+* mantisse ``M`` = 2**(f / 2**32) en virgule fixe 2**30, par 4 tables de 256 entrées
+  (octets de ``f`` du poids fort au poids faible) : ``M = T0[f0]`` puis
+  ``M = (M * Tj[fj]) >> 30`` pour j = 1..3 ; ``Tj[a] = floor(2**(30 + a / 2**(8(j+1))))``
+  calculées en entiers par ``exp2_tables`` (série entière à 160 bits, publiée dans
+  ``conformance/sampling/vectors.json``) ;
+* ``w = M * 2**(n + WB - 30)`` tronqué (décalages entiers) ; ``w(zmax) = 2**WB`` et
+  ``sum(w) < 2**62`` : cumuls exacts en int64.
+
+Écart à la loi softmax exacte : par poids, erreur ≤ ~1e-8 en relatif plus une unité
+(``2**-WB`` du max) ; écart en variation totale ≤ ~1e-8 + V * 2**-WB (< 2**-40 de troncature) :
+indétectable statistiquement. Les décisions (top-p, min-p, CDF) portent sur ces entiers exacts.
 
 Indices de tirage (``draw_index``) réservés : 0 = tirage principal ; 1 = test d'acceptation
 spéculatif ; 2 = tirage résiduel après rejet spéculatif.
@@ -21,13 +53,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from fractions import Fraction
+from functools import lru_cache
 from typing import Sequence
 
 import numpy as np
 import torch
 
 from .errors import EngineError, ErrorCode
-from .prf import prf_uniform
+from .prf import prf_uint53, prf_uniform
 
 MAX_VOCAB = 1 << 20
 MAX_HISTORY = 1 << 22
@@ -36,6 +70,13 @@ MAX_TEMPERATURE = 100.0
 LOGIT_BIAS_RANGE = 100.0
 PENALTY_RANGE = 2.0
 PROB_SUM_TOLERANCE = 1e-6
+
+SAMPLER_VERSION = 1
+LOG2E = float.fromhex("0x1.71547652b82fep+0")  # binary64 le plus proche de log2(e)
+EXP_FLOOR = -96.0       # exposant base 2 sous lequel le poids est nul
+EXP_FRAC_BITS = 32      # bits fractionnaires de l'exposant quantifié
+TABLE_BITS = 30         # virgule fixe des tables de 2**x
+_SERIES_BITS = 160      # précision interne de la génération des tables
 
 DRAW_MAIN = 0
 DRAW_SPEC_ACCEPT = 1
@@ -169,6 +210,31 @@ def validate_params(params: SamplingParams, option: str, *, allow_approximate: b
                        f"{feature} seulement approximatif avec l'option {option}")
 
 
+_MIN_NORMAL = 2.2250738585072014e-308  # 2**-1022
+_PROBE = np.array([_MIN_NORMAL, 5e-324], dtype=np.float64)
+
+
+def check_fp_environment() -> None:
+    """Refuse un environnement non IEEE (FTZ/DAZ, ex. ``torch.set_flush_denormal(True)``).
+
+    Les sous-normaux changeraient silencieusement poids, argmax et acceptation spéculative.
+    """
+    r = _PROBE * 0.5  # FTZ : 2**-1023 → 0 ; DAZ : entrée sous-normale lue comme 0
+    if not (r[0] > 0.0 and _PROBE[1] * 2.0 > 0.0):
+        raise _err(ErrorCode.E_NUMERIC_CLASS, "mode flottant FTZ/DAZ actif : échantillonnage refusé")
+
+
+def _to_float64(t: torch.Tensor) -> np.ndarray:
+    """Conversion exacte en float64 par numpy dans le fil appelant (pas de pool torch)."""
+    t = t.detach().to(device="cpu").contiguous()
+    if t.dtype == torch.bfloat16:
+        bits = t.view(torch.int16).numpy().view(np.uint16).astype(np.uint32) << 16
+        return bits.view(np.float32).astype(np.float64)
+    if t.dtype in (torch.float16, torch.float32, torch.float64):
+        return t.numpy().astype(np.float64)  # copie
+    return t.to(torch.float64).numpy().copy()
+
+
 def _check_logits(logits: object) -> np.ndarray:
     if not isinstance(logits, torch.Tensor):
         raise _err(ErrorCode.E_MALFORMED, "logits: torch.Tensor attendu")
@@ -176,7 +242,8 @@ def _check_logits(logits: object) -> np.ndarray:
         raise _err(ErrorCode.E_MALFORMED, "logits: tenseur flottant 1-D attendu")
     if not 1 <= logits.numel() <= MAX_VOCAB:
         raise _err(ErrorCode.E_LIMIT, "taille de vocabulaire hors plafond")
-    z = logits.detach().to(device="cpu", dtype=torch.float64).numpy().copy()
+    check_fp_environment()
+    z = _to_float64(logits)
     if np.isnan(z).any() or np.isposinf(z).any():
         raise _err(ErrorCode.E_MALFORMED, "logits: NaN ou +inf")
     return z
@@ -260,47 +327,104 @@ def _greedy(z: np.ndarray) -> int:
     return int(np.flatnonzero(z == z.max())[0])
 
 
-def _distribution(z: np.ndarray, params: SamplingParams) -> np.ndarray:
-    """Étapes 5 et 6 : distribution finale (float64, somme 1) sur le vocabulaire."""
+@lru_cache(maxsize=1)
+def exp2_tables() -> tuple[tuple[int, ...], ...]:
+    """Tables normatives ``Tj[a] = floor(2**(30 + a / 2**(8(j+1))))``, j = 0..3, a = 0..255.
+
+    Calcul purement entier : ln 2 = somme 1/(k 2^k), puis série de Taylor de exp, à 160 bits.
+    """
+    P = _SERIES_BITS
+    one = 1 << P
+    ln2 = sum(one // (k << k) for k in range(1, P + 16))
+    tables = []
+    for j in range(4):
+        shift = 8 * (j + 1)
+        row = []
+        for a in range(256):
+            x = (a * ln2) >> shift
+            term, acc, k = one, 0, 0
+            while term:
+                acc += term
+                k += 1
+                term = ((term * x) >> P) // k
+            row.append(acc >> (P - TABLE_BITS))
+        tables.append(tuple(row))
+    return tuple(tables)
+
+
+@lru_cache(maxsize=1)
+def _np_tables() -> tuple[np.ndarray, ...]:
+    return tuple(np.asarray(t, dtype=np.int64) for t in exp2_tables())
+
+
+def weight_bits(vocab: int) -> int:
+    """``WB = 62 - bit_length(V)`` : poids max ``2**WB``, somme < ``2**62``."""
+    return 62 - int(vocab).bit_length()
+
+
+def fixed_point_weights(z: np.ndarray, temperature: float) -> np.ndarray:
+    """Poids entiers int64 ∝ exp(z / T), procédure normative indépendante de la plate-forme."""
+    check_fp_environment()
     vocab = z.shape[0]
-    if params.temperature == 0:
-        p = np.zeros(vocab, dtype=np.float64)
-        p[_greedy(z)] = 1.0
-        return p
-    # Décalage avant division : s <= 0 et max(s) == 0, aucun débordement même pour T minuscule
-    with np.errstate(over="ignore"):  # débordement vers -inf voulu (probabilité nulle)
-        s = (z - z.max()) / float(params.temperature)
-    p = np.exp(s)
+    wb = weight_bits(vocab)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        t = ((z - z.max()) / float(temperature)) * LOG2E
+    alive = t > EXP_FLOOR  # False pour -inf
+    q = np.floor(np.where(alive, t, 0.0) * float(1 << EXP_FRAC_BITS)).astype(np.int64)
+    n = q >> EXP_FRAC_BITS
+    f = q & ((1 << EXP_FRAC_BITS) - 1)
+    t0, t1, t2, t3 = _np_tables()
+    m = t0[f >> 24]
+    m = (m * t1[(f >> 16) & 255]) >> TABLE_BITS
+    m = (m * t2[(f >> 8) & 255]) >> TABLE_BITS
+    m = (m * t3[f & 255]) >> TABLE_BITS
+    rs = TABLE_BITS - wb - n  # décalage à droite (négatif = à gauche)
+    w = (m << np.clip(-rs, 0, 62)) >> np.clip(rs, 0, 63)
+    w[~alive] = 0
+    return w
+
+
+def _ceil_mul(x: float, n: int) -> int:
+    """``ceil(x * n)`` exact (x binary64 vu comme rationnel dyadique)."""
+    fr = Fraction(x) * n
+    return -((-fr.numerator) // fr.denominator)
+
+
+def _int_weights(z: np.ndarray, params: SamplingParams) -> tuple[np.ndarray, np.ndarray]:
+    """Étapes 5 et 6 : poids entiers finaux et ordre canonique."""
+    vocab = z.shape[0]
     order = _order(z)
+    if params.temperature == 0:
+        w = np.zeros(vocab, dtype=np.int64)
+        w[_greedy(z)] = 1
+        return w, order
+    w = fixed_point_weights(z, params.temperature)
     if 0 < params.top_k < vocab:
-        p[order[params.top_k:]] = 0.0
-    p /= p.sum()
+        w[order[params.top_k:]] = 0
     if params.top_p < 1.0:
-        sorted_p = p[order]
-        before = np.cumsum(sorted_p) - sorted_p  # masse cumulée avant chaque token
-        drop = before >= params.top_p
+        sw = w[order]
+        before = np.cumsum(sw) - sw  # masse cumulée avant chaque token
+        drop = before >= _ceil_mul(params.top_p, int(sw.sum()))
         drop[0] = False
-        p[order[drop]] = 0.0
+        w[order[drop]] = 0
     if params.min_p > 0.0:
-        p[p < params.min_p * p.max()] = 0.0
-    return p / p.sum()
+        w[w < _ceil_mul(params.min_p, int(w.max()))] = 0
+    return w, order
 
 
-def _inverse_cdf(p: np.ndarray, u: float) -> int:
-    """Tirage par CDF inverse dans l'ordre canonique (prob décroissante, id croissant)."""
-    order = _order(p)
-    sorted_p = p[order]
-    cdf = np.cumsum(sorted_p)
-    idx = int(np.searchsorted(cdf, u * cdf[-1], side="right"))
-    last = int(np.flatnonzero(sorted_p > 0)[-1])
-    return int(order[min(idx, last)])
+def _inverse_cdf_int(w: np.ndarray, order: np.ndarray, m53: int) -> int:
+    """CDF inverse entière : premier token (ordre donné) avec ``cdf > floor(m * total / 2**53)``."""
+    cdf = np.cumsum(w[order])
+    thr = (m53 * int(cdf[-1])) >> 53
+    return int(order[int(np.searchsorted(cdf, np.int64(thr), side="right"))])
 
 
 def final_distribution(logits: torch.Tensor, params: SamplingParams,
                        history_token_ids: Sequence[int] | torch.Tensor = ()) -> torch.Tensor:
-    """Distribution cible p (float64) après tout le pipeline ; one-hot si temperature == 0."""
+    """Distribution cible p (float64, ``w / sum(w)``) ; one-hot si temperature == 0."""
     validate_params(params, "A")
-    return torch.from_numpy(_distribution(_adjusted_logits(logits, params, history_token_ids), params))
+    w, _ = _int_weights(_adjusted_logits(logits, params, history_token_ids), params)
+    return torch.from_numpy(w.astype(np.float64) / float(int(w.sum())))
 
 
 def sample_option_a(logits: torch.Tensor, params: SamplingParams, session_id: bytes,
@@ -308,10 +432,11 @@ def sample_option_a(logits: torch.Tensor, params: SamplingParams, session_id: by
     """Choisit le token de l'index ``token_index`` (déterministe, tirage PRF d'indice 0)."""
     validate_params(params, "A")
     z = _adjusted_logits(logits, params, history_token_ids)
-    u = prf_uniform(params.seed, session_id, token_index, DRAW_MAIN)  # valide aussi session/index
+    m = prf_uint53(params.seed, session_id, token_index, DRAW_MAIN)  # valide aussi session/index
     if params.temperature == 0:
         return _greedy(z)
-    return _inverse_cdf(_distribution(z, params), u)
+    w, order = _int_weights(z, params)
+    return _inverse_cdf_int(w, order, m)
 
 
 def _check_probs(p_probs: object) -> np.ndarray:
@@ -321,20 +446,23 @@ def _check_probs(p_probs: object) -> np.ndarray:
         raise _err(ErrorCode.E_MALFORMED, "p_probs: tenseur flottant 1-D attendu")
     if not 1 <= p_probs.numel() <= MAX_VOCAB:
         raise _err(ErrorCode.E_LIMIT, "taille de vocabulaire hors plafond")
-    p = p_probs.detach().to(device="cpu", dtype=torch.float64).numpy().copy()
+    check_fp_environment()
+    p = _to_float64(p_probs)
     if not np.isfinite(p).all() or (p < 0).any():
         raise _err(ErrorCode.E_MALFORMED, "p_probs: valeurs négatives ou non finies")
-    if abs(p.sum() - 1.0) > PROB_SUM_TOLERANCE:
+    total = math.fsum(p.tolist())  # somme correctement arrondie : indépendante de la plate-forme
+    if abs(total - 1.0) > PROB_SUM_TOLERANCE:
         raise _err(ErrorCode.E_MALFORMED, "p_probs: somme ≠ 1")
-    return p / p.sum()
+    return p / total
 
 
 def speculative_accept_point_draft(p_probs: torch.Tensor, draft_token: int, seed: int,
                                    session_id: bytes, token_index: int) -> tuple[bool, int]:
     """Vérification exacte d'un brouillon ponctuel (§9.9, brouillon sans modèle).
 
-    Accepte ``x`` si ``u1 < p(x)`` (tirage d'indice 1) ; sinon tire dans p privé de x,
-    renormalisée (tirage d'indice 2). Retourne ``(accepté, token)``. La loi du token est p.
+    Accepte ``x`` si ``u1 < p(x)`` (tirage d'indice 1, ``p`` normalisée par ``fsum``) ; sinon
+    tire dans p privée de x (tirage d'indice 2) : poids entiers ``floor(p * 2**WB)``, ordre
+    (poids décroissant, id croissant), CDF inverse entière. Retourne ``(accepté, token)``.
     """
     p = _check_probs(p_probs)
     if not _is_int(draft_token) or not 0 <= draft_token < p.shape[0]:
@@ -342,10 +470,10 @@ def speculative_accept_point_draft(p_probs: torch.Tensor, draft_token: int, seed
     u1 = prf_uniform(seed, session_id, token_index, DRAW_SPEC_ACCEPT)
     if u1 < p[draft_token]:
         return True, draft_token
-    residual = p.copy()
-    residual[draft_token] = 0.0
-    if residual.sum() <= 0.0:
+    w = np.floor(p * float(1 << weight_bits(p.shape[0]))).astype(np.int64)
+    w[draft_token] = 0
+    if not w.any():
         # Cas de mesure nulle (arrondi) : seul x a une masse
         return False, draft_token
-    u2 = prf_uniform(seed, session_id, token_index, DRAW_SPEC_RESIDUAL)
-    return False, _inverse_cdf(residual / residual.sum(), u2)
+    m2 = prf_uint53(seed, session_id, token_index, DRAW_SPEC_RESIDUAL)
+    return False, _inverse_cdf_int(w, _order(w), m2)

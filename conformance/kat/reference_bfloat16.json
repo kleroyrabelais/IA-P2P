@@ -1,0 +1,62 @@
+{
+  "input": {
+    "dtype": "bfloat16",
+    "hex": "febfb4bf54bf80bea83e683fbe3ff6bfacbf44bf40bec83e783fc63feebfa4bf34bf00bee83e843fce3fe6bf9cbf24bf80bd043f8c3fd63fdebf94bf14bf0000143f943fde3fd6bf8cbf04bf803d243f9c3fe63fcebf84bfe8be003e343fa43fee3fc6bf78bfc8be403e443fac3ff63fbebf68bfa8be803e543fb43ffe3fb6bf58bf88bea03e643fbc3ff8bfaebf48bf50bec03e743fc43ff0bfa6bf38bf10bee03e823fcc3fe8bf9ebf28bfa0bd003f8a3fd43fe0bf96bf18bf80bc103f923fdc3fd8bf8ebf08bf403d203f9a3fe43fd0bf86bff0bee03d303fa23fec3fc8bf7cbfd0be303e403faa3ff43fc0bf6cbfb0be703e503fb23ffc3fb8bf5cbf90be983e603fba3ffabfb0bf4cbf60beb83e703fc23ff2bfa8bf3cbf20bed83e803fca3feabfa0bf2cbfc0bdf83e883fd23fe2bf98bf1cbf00bd0c3f903fda3fdabf90bf0cbf003d1c3f983fe23fd2bf88bff8bec03d2c3fa03fea3fcabf80bfd8be203e3c3fa83ff23fc2bf70bfb8be603e4c3fb03ffa3fbabf60bf98be903e5c3fb83ffcbfb2bf50bf70beb03e6c3fc03ff4bfaabf40bf30bed03e7c3fc83fecbfa2bf30bfe0bdf03e863fd03fe4bf9abf20bf40bd083f8e3fd83fdcbf92bf10bf803c183f963fe03fd4bf8abf00bfa03d283f9e3fe83fccbf82bfe0be103e383fa63ff03fc4bf74bfc0be503e483fae3ff83fbcbf64bfa0be883e583fb63ffebf",
+    "name": "residual_stream",
+    "shape": [
+      4,
+      64
+    ]
+  },
+  "kat_version": 1,
+  "model": {
+    "architecture": "p2p-tiny-llama",
+    "d_model": 64,
+    "dtype": "bfloat16",
+    "ffn_dim": 176,
+    "max_context": 32,
+    "n_heads": 4,
+    "n_kv_heads": 2,
+    "n_layers": 4,
+    "norm_eps": 1e-05,
+    "rope_theta": 10000.0,
+    "tie_embeddings": true,
+    "vocab_size": 256
+  },
+  "numerical_class": "torch-ref-0.1/cpu/bfloat16/batch1-fixed",
+  "output": {
+    "sha256": "1449d3595c8fdff3303c1e49a90c0d00cbc877d7f964aa501bdfd9335d8c7f4c",
+    "tensors": [
+      {
+        "dtype": "bfloat16",
+        "hex": "f9bf80bfb2bf29be0bbe933ff83f91bf60bf18bff1be0d3f7d3f0340fbbf01c0bfbeae3eed3d933fb83f16c0b6bfa0bfcc3c773d5e3fdc3fc6bffcbe8ebf42beb23f053ff83f04c084bf1ebfbe3e993f823f1740fdbf0cbf26bf903e683e463faf3f91bf2dbf63bf0fbf3e3fed3fb13fc9bf2ebf913f8d3fb53fec3fda3f84bf74bfa1be383e423fa93f0ec096bf26bfa5be173d693fb73fd5bf9abf7ebf3fbf363fa43fc13f0fc05abf48bfa83c493f8a3feb3fadbf95bf86be18bda03e933f164008c0a5bfb2beedbd1d3f8f3f16404bbf98bf23bfb43e213f943fe13fafbfb3bf97bed2bd033f953f0340a0bf9ebf93be66be993fa83fe43f87bfb4bf8ebc813e803fa23f00c084bf5ebf8cbeab3e823f8e3ff4bfa1bf15bf363d093f663fd63fecbfcdbf85bf2bbeda3e9a3f0c40d6bfc7bf15bf743d133f843fdc3fe1bf5bbf0cbf193e173fa13feb3fcebf67bf50be003f423fb53f0f40d4bf6fbf04bf54be863fa73fe53faebf73bf1abfc03ec93eb53ff03fb2bf36bfd9be823e8a3fd13febbfa8bf63bfb8bec03c8e3fc63ff7bfb4bf70bfa2bd0b3f933fe93f08c053bf16bf5fbe3a3f943fc13ff0bf8ebf04bf88bd6a3f993f0040f3bf6bbf1ebf053fd13eb23fe43fd4bfc3bfd5becc3e8e3fb33f0040dcbf63bf1ebd51bd023f5c3fea3fa5bf65bf09bf183e523fb43fcd3fb3bf31bfbcbeec3e7b3f893ff5bf",
+        "name": "residual_stream",
+        "shape": [
+          4,
+          64
+        ]
+      }
+    ]
+  },
+  "partition": {
+    "end": 3,
+    "has_embedding": false,
+    "has_head": false,
+    "start": 1
+  },
+  "signatures": [
+    {
+      "algorithm": "Ed25519",
+      "key_id": "test-only-kat-publisher",
+      "signature": "kLD0r8RDO8GIJTbA0mcp+hi4HFTJmvGeGZo4ZIeX3I9PEvbD8Sb58/ckZpNMBWEh/3V5iNng+REUaCjQbdkyCg=="
+    }
+  ],
+  "tolerance": {
+    "max_abs": 0.0625
+  },
+  "type": "p2pinfer/kat-reference/v1",
+  "weights": {
+    "generator": "p2pinfer/kat-weights/v1",
+    "sha256": "d5d41d8e238da8b8bad9f82f76527358b3a7121cb0133f875c6666867497260d"
+  }
+}

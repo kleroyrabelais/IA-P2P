@@ -12,7 +12,7 @@ import hashlib
 import threading
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Mapping, Optional
 
@@ -80,6 +80,8 @@ class SelfTestResult:
     sha256: str
     numerical_class: str
     passed: Optional[bool]
+    # Sorties brutes du KAT (comparaison à tolérance, §5.7) ; hors égalité/affichage.
+    outputs: Optional[dict] = field(default=None, compare=False, repr=False)
 
 
 class EngineAdapter(ABC):
@@ -116,7 +118,8 @@ class EngineAdapter(ABC):
                     top_k: Optional[int] = None) -> dict[str, torch.Tensor]: ...
 
     @abstractmethod
-    def self_test(self, expected_sha256: Optional[str] = None) -> SelfTestResult: ...
+    def self_test(self, expected_sha256: Optional[str] = None, *,
+                  kat_input: Optional[Mapping[str, torch.Tensor]] = None) -> SelfTestResult: ...
 
     @abstractmethod
     def telemetry_report(self) -> dict[str, Any]: ...
@@ -485,17 +488,29 @@ class TorchReferenceEngine(EngineAdapter):
 
     # --- tests, télémétrie, capacités -----------------------------------------------------------
 
-    def self_test(self, expected_sha256=None):
-        """KAT : entrée fixe, KV éphémère (aucune session touchée), empreinte des sorties."""
+    def self_test(self, expected_sha256=None, *, kat_input=None):
+        """KAT : entrée fixe, KV éphémère (aucune session touchée), empreinte des sorties.
+
+        ``kat_input`` : paquet de frontière d'une référence KAT signée (``qualification``),
+        validé comme toute entrée non fiable ; sinon entrée interne historique.
+        """
         with self._lock:
             p = self._require()
             c = p.config
-            T = min(4, c.max_context)
-            if p.spec.has_embedding:
-                x = (torch.arange(T, dtype=torch.int64) * 7 + 3) % c.vocab_size
+            if kat_input is not None:
+                if not isinstance(kat_input, Mapping) or len(kat_input) != 1:
+                    raise _err(ErrorCode.E_MALFORMED, "kat_input: un seul tenseur attendu")
+                t = next(iter(kat_input.values()))
+                n = t.shape[0] if isinstance(t, torch.Tensor) and t.dim() >= 1 else 0
+                x = self._validate_boundary(p, kat_input, Phase.PREFILL, 0, max(1, min(n, c.max_context)))
+                T = x.shape[0]
             else:
-                g = torch.Generator().manual_seed(1234)
-                x = torch.randn((T, c.d_model), generator=g, dtype=torch.float32).to(c.torch_dtype)
+                T = min(4, c.max_context)
+                if p.spec.has_embedding:
+                    x = (torch.arange(T, dtype=torch.int64) * 7 + 3) % c.vocab_size
+                else:
+                    g = torch.Generator().manual_seed(1234)
+                    x = torch.randn((T, c.d_model), generator=g, dtype=torch.float32).to(c.torch_dtype)
             shape = (len(p.layers), T, c.n_kv_heads, c.head_dim)
             k = torch.zeros(shape, dtype=c.torch_dtype)
             v = torch.zeros(shape, dtype=c.torch_dtype)
@@ -503,7 +518,13 @@ class TorchReferenceEngine(EngineAdapter):
                 out = self._run(p, x, 0, k, v, lambda i: None)
             digest = tensor_sha256(out)
             passed = None if expected_sha256 is None else digest == expected_sha256
-            return SelfTestResult(digest, self.numerical_class(), passed)
+            return SelfTestResult(digest, self.numerical_class(), passed,
+                                  {k: v.detach().clone() for k, v in out.items()})
+
+    def kat_class(self) -> str:
+        """Classe numérique visée par les références KAT (moteur, périphérique, dtype, batch)."""
+        dt = self.partition.config.dtype if self.partition else "none"
+        return f"{ENGINE_NAME}-{ENGINE_VERSION}/cpu/{dt}/{BATCH_POLICY}"
 
     def numerical_class(self) -> str:
         dt = self.partition.config.dtype if self.partition else "none"
