@@ -25,7 +25,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-100 | M | WP5 | Schéma OpenAPI 3.1 du plan de contrôle (`schemas/control-plane.openapi.yaml`) : création de session → plan estimé, lecture, annulation, annonces de capacités, reçus, catalogue, santé | §8.8 | FAIT (ChatGPT) — openapi-spec-validator (dev) vérifie la conformité OpenAPI 3.1. |
 | T-101 | M | WP0 | Script `bench/e1_itl_baseline.py` : 30 exécutions, 3 longueurs de contexte, médiane / p95 / IQR sur le moteur de référence (après T-014) | §16.1, §17.2 E1 | FAIT (ChatGPT) — Extra weights (safetensors) pour les poids externes. Validation CPU synthétique, 30 séries par contexte. M1 réel à mesurer. |
 | T-102 | M | WP8 | API locale minimale compatible OpenAI (`/v1/models`, `/v1/chat/completions` + SSE) sur 127.0.0.1, clé locale, **refus explicite** des paramètres non supportés | §14.2, §9.6 | FAIT (ChatGPT) — Nouvelle entrée py -m p2pinfer.local_api, option A et modèle de développement UTF-8. Tests HTTP sur loopback. |
-| T-103 | M | WP4 | Agent hôte Rust (`agent/`) : squelette cargo, inventaire CPU/RAM/GPU (NVML optionnel), sortie JSON | §5.1 | À FAIRE |
+| T-103 | M | WP4 | Agent hôte Rust (`agent/`) : squelette cargo, inventaire CPU/RAM/GPU (NVML optionnel), sortie JSON | §5.1 | EN COURS (ChatGPT) |
 | T-104 | M | WP1 | CLI `partitioner` : à partir d'un `config.json` HF + safetensors, produire les partitions `[start,end)` et un manifeste conforme à T-012 | §6.2 | À FAIRE |
 | T-105 | M | WP3 | Fuzzing du parseur de trames (hypothesis ou atheris) : aucune exception hors `ProtocolError` | §12.3 | À FAIRE |
 | T-106 | M | WP0 | Fiche E9 : tableau Petals, exo, distributed-llama, prima.cpp, llama.cpp RPC (commit, licence, maintenance, limites) dans `docs/e9-alternatives.md` | §17.2 E9 | À FAIRE |
