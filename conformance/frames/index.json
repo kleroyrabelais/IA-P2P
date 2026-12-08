@@ -1,0 +1,694 @@
+{
+  "protocol_version": 1,
+  "limits": "DEFAULT_LIMITS",
+  "vectors": [
+    {
+      "name": "activation_decode_bf16",
+      "file": "activation_decode_bf16.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "ACTIVATION",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 7,
+        "sequence_id": 3,
+        "index": 5,
+        "phase": "DECODE",
+        "checksum": false,
+        "tensors": [
+          {
+            "name_id": 0,
+            "dtype": "BF16",
+            "dims": [
+              1,
+              8
+            ],
+            "compression": "NONE",
+            "payload_sha256": "7b238107e1334fb78190b327c10c038fff59a9bee2ca963b2b01747686f9a5ed"
+          }
+        ],
+        "sampling": {
+          "seed": 42,
+          "token_index": 5,
+          "draw_index": 0
+        },
+        "token_mask": null,
+        "control": null
+      }
+    },
+    {
+      "name": "activation_prefill_f32_crc",
+      "file": "activation_prefill_f32_crc.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "ACTIVATION",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 8,
+        "sequence_id": 4,
+        "index": 2,
+        "phase": "PREFILL",
+        "checksum": true,
+        "tensors": [
+          {
+            "name_id": 0,
+            "dtype": "F32",
+            "dims": [
+              4,
+              4
+            ],
+            "compression": "NONE",
+            "payload_sha256": "9e53ee6850a046771be787bf807138599c5c8fb6a3801379bdbb3fe1e1bd4dda"
+          },
+          {
+            "name_id": 1,
+            "dtype": "I64",
+            "dims": [
+              4
+            ],
+            "compression": "NONE",
+            "payload_sha256": "a1e03200f1f82ad2c1cec8795c271aaecf98f5aa2d151d2229ec5fa0c177cf77"
+          }
+        ],
+        "sampling": null,
+        "token_mask": null,
+        "control": null
+      }
+    },
+    {
+      "name": "activation_spec_f16_mask",
+      "file": "activation_spec_f16_mask.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "ACTIVATION",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 9,
+        "sequence_id": 5,
+        "index": 6,
+        "phase": "SPECULATIVE",
+        "checksum": false,
+        "tensors": [
+          {
+            "name_id": 0,
+            "dtype": "F16",
+            "dims": [
+              1,
+              4
+            ],
+            "compression": "NONE",
+            "payload_sha256": "0c61ddafe348bf12aef3aa4f90e5d8188a8771b42154a9268c91123b2a9eb3a5"
+          }
+        ],
+        "sampling": null,
+        "token_mask": {
+          "n_bits": 100,
+          "bits_sha256": "db3470bf6d9532d708fb0b2223ec5a39f5ab3a238b4eb398bf3b05f020c30ee5"
+        },
+        "control": null
+      }
+    },
+    {
+      "name": "journal_f32",
+      "file": "journal_f32.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "JOURNAL",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 10,
+        "sequence_id": 6,
+        "index": 2,
+        "phase": "PREFILL",
+        "checksum": false,
+        "tensors": [
+          {
+            "name_id": 3,
+            "dtype": "F32",
+            "dims": [
+              4,
+              4
+            ],
+            "compression": "NONE",
+            "payload_sha256": "9e53ee6850a046771be787bf807138599c5c8fb6a3801379bdbb3fe1e1bd4dda"
+          }
+        ],
+        "sampling": null,
+        "token_mask": null,
+        "control": null
+      }
+    },
+    {
+      "name": "activation_int8_negotiated",
+      "file": "activation_int8_negotiated.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE",
+        "INT8_MIXED"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "ACTIVATION",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 11,
+        "sequence_id": 7,
+        "index": 5,
+        "phase": "DECODE",
+        "checksum": false,
+        "tensors": [
+          {
+            "name_id": 0,
+            "dtype": "BF16",
+            "dims": [
+              1,
+              8
+            ],
+            "compression": "INT8_MIXED",
+            "payload_sha256": "fff3a9bcdd37363d703c1c4f9512533686157868f0d4f16a0f02d0f1da24f9a2"
+          }
+        ],
+        "sampling": null,
+        "token_mask": null,
+        "control": null
+      }
+    },
+    {
+      "name": "hello",
+      "file": "hello.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "HELLO",
+        "session_id": "00000000000000000000000000000000",
+        "operation_id": 0,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": false,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": {
+          "kind": "HELLO",
+          "min_version": 1,
+          "max_version": 1,
+          "dtypes": [
+            "BF16",
+            "F16",
+            "F32"
+          ],
+          "compressions": [
+            "NONE",
+            "INT8_MIXED"
+          ],
+          "max_chunk_tokens": 512,
+          "numeric_class": "torch-cpu-bf16-v1",
+          "manifest_sha256": "9f2ab04aba336ecf1559567c835dbd5ff2604cd9730a4677f309f72bed37fa83",
+          "boundary_dtype": "BF16",
+          "initial_credit": 16
+        }
+      }
+    },
+    {
+      "name": "credit",
+      "file": "credit.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "CREDIT",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 12,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": false,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": {
+          "kind": "CREDIT",
+          "credits": 32
+        }
+      }
+    },
+    {
+      "name": "error_backpressure",
+      "file": "error_backpressure.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "ERROR",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 13,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": false,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": {
+          "kind": "ERROR",
+          "code": "E_BACKPRESSURE",
+          "ref_operation_id": 7,
+          "message": "file saturée"
+        }
+      }
+    },
+    {
+      "name": "heartbeat",
+      "file": "heartbeat.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "HEARTBEAT",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 14,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": false,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": null
+      }
+    },
+    {
+      "name": "cancel_crc",
+      "file": "cancel_crc.bin",
+      "valid": true,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": null,
+      "expected": {
+        "message_type": "CANCEL",
+        "session_id": "000102030405060708090a0b0c0d0e0f",
+        "operation_id": 15,
+        "sequence_id": 0,
+        "index": 0,
+        "phase": "NONE",
+        "checksum": true,
+        "tensors": [],
+        "sampling": null,
+        "token_mask": null,
+        "control": null
+      }
+    },
+    {
+      "name": "bad_magic",
+      "file": "bad_magic.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "bad_version",
+      "file": "bad_version.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_VERSION",
+      "expected": null
+    },
+    {
+      "name": "unknown_message_type",
+      "file": "unknown_message_type.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "unknown_phase",
+      "file": "unknown_phase.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "unknown_flag",
+      "file": "unknown_flag.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "reserved_nonzero",
+      "file": "reserved_nonzero.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "truncated",
+      "file": "truncated.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "trailing_byte",
+      "file": "trailing_byte.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "header_only_truncated",
+      "file": "header_only_truncated.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "unknown_dtype",
+      "file": "unknown_dtype.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "unknown_compression",
+      "file": "unknown_compression.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "compression_not_negotiated",
+      "file": "compression_not_negotiated.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_UNSUPPORTED",
+      "expected": null
+    },
+    {
+      "name": "payload_length_mismatch",
+      "file": "payload_length_mismatch.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "tensor_reserved_nonzero",
+      "file": "tensor_reserved_nonzero.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "rank_too_big",
+      "file": "rank_too_big.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "dim_too_big",
+      "file": "dim_too_big.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "dim_zero",
+      "file": "dim_zero.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "tensor_bytes_limit",
+      "file": "tensor_bytes_limit.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "payload_length_huge",
+      "file": "payload_length_huge.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "tensor_count_limit",
+      "file": "tensor_count_limit.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "body_length_huge",
+      "file": "body_length_huge.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "control_frame_too_big",
+      "file": "control_frame_too_big.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "nan_f32",
+      "file": "nan_f32.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "inf_bf16",
+      "file": "inf_bf16.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "crc_mismatch",
+      "file": "crc_mismatch.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "duplicate_name_id",
+      "file": "duplicate_name_id.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "activation_without_phase",
+      "file": "activation_without_phase.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "activation_without_tensor",
+      "file": "activation_without_tensor.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "cancel_with_tensor",
+      "file": "cancel_with_tensor.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "heartbeat_with_control",
+      "file": "heartbeat_with_control.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "hello_without_control",
+      "file": "hello_without_control.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "hello_unknown_dtype",
+      "file": "hello_unknown_dtype.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "credit_zero",
+      "file": "credit_zero.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "error_unknown_code",
+      "file": "error_unknown_code.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "mask_padding_nonzero",
+      "file": "mask_padding_nonzero.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    },
+    {
+      "name": "mask_too_big",
+      "file": "mask_too_big.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_LIMIT",
+      "expected": null
+    },
+    {
+      "name": "sampling_truncated",
+      "file": "sampling_truncated.bin",
+      "valid": false,
+      "allowed_compressions": [
+        "NONE"
+      ],
+      "error_code": "E_MALFORMED",
+      "expected": null
+    }
+  ]
+}
