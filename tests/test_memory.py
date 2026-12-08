@@ -211,3 +211,109 @@ def test_huge_int_rate_refused_explicitly():
         transfer_time_s(10, 10 ** 400)
     with pytest.raises(AdmissionError):
         output_head_compute_s(10, 10 ** 400)
+
+
+# --- T-202 : cas limites supplémentaires (CDC §10.2, §3.5, §1.6) ---
+
+def test_kv_cdc_example_80_layers_full_model():
+    """§10.2 : 80 couches, 8 têtes KV, dim 128, FP16 → 320 Kio/token ; 2,5 Gio @8192 ; 40 Gio @131072."""
+    per = kv_bytes_per_token(80, 8, 128, 2)
+    assert per == 327_680
+    assert kv_bytes(per, 8_192) == 2.5 * GIB
+    assert kv_bytes(per, 131_072) == 40 * GIB
+    # étage de 20 couches : 80 Kio/token (§10.2, §10.3)
+    assert kv_bytes_per_token(20, 8, 128, 2) == 80 * KIB
+    # §10.3 : 6 000 tokens sur un étage de 20 couches ≈ 470 Mio (NVMe à 3 Go/s ≈ 0,2 s)
+    assert abs(kv_bytes(81_920, 6_000) / MIB - 469.0) < 0.5
+
+
+def test_kv_zero_context_and_concurrency_bounds():
+    assert kv_bytes(81_920, 0) == 0            # contexte nul : rien réservé
+    assert kv_bytes(0, 8_192) == 0             # KV nul : pas d'erreur, total nul
+    with pytest.raises(AdmissionError):
+        kv_bytes(81_920, 100, concurrency=-1)
+    with pytest.raises(AdmissionError):
+        kv_bytes_per_token(80, 8, 128, 0)      # bytes_per_value=0 hors plage
+
+
+def test_usable_vram_boundaries():
+    from p2pinfer.memory import usable_vram as uv
+    assert uv(0) == 0                           # borne basse : pas d'erreur, borné à 0
+    assert uv(1) == 0                             # 1 octet : réserve max(1 Gio, 0) → 0
+    assert uv(10 * GIB) == 9 * GIB                 # 10 % == 1 Gio : égalité exacte
+    assert uv(10 * GIB + 1) == 10 * GIB + 1 - (-(-(10 * GIB + 1) // 10))
+    with pytest.raises(AdmissionError):
+        uv(True)                                    # bool refusé (pas un entier acceptable)
+    with pytest.raises(AdmissionError):
+        uv(1 << 51)                                  # au-delà de MAX_BYTES (1 Pio)
+
+
+def test_display_reserve_never_below_1gib():
+    from p2pinfer.memory import display_reserve as dr
+    assert dr(1) == GIB                             # plancher : max(1 Gio, 10 %)
+    assert dr(10 * GIB) == GIB                        # 10 % == 1 Gio
+    assert dr(11 * GIB) == -(-11 * GIB // 10) > GIB   # au-delà, 10 % domine
+
+
+def test_head_option_b_k_bounds():
+    """§3.5 option B : top-k borné par min(MAX_TOPK, vocab)."""
+    assert head_return_bytes("B", 128_000, 8192, 2, k=1) == 1 * (4 + 2)
+    assert head_return_bytes("B", 128_000, 8192, 2, k=64) == 64 * (4 + 2)
+    # k > vocab : refus explicite (k est borné à [1, min(MAX_TOPK, vocab)])
+    with pytest.raises(AdmissionError):
+        head_return_bytes("B", 10, 8192, 2, k=64)
+    with pytest.raises(AdmissionError):
+        head_return_bytes("B", 10, 8192, 2, k=0)      # k >= 1 requis
+    with pytest.raises(AdmissionError):
+        head_return_bytes("B", 10, 8192, 2, k=True)   # bool refusé
+
+
+def test_head_option_a_constant_and_c_d_scaling():
+    """§3.5 : A constant (4 o), C = vocab×b, D = d×b."""
+    assert head_return_bytes("A", 1, 1, 1) == 4
+    assert head_return_bytes("A", 128_000, 8192, 4) == 4   # indépendant de vocab/d/b
+    assert head_return_bytes("C", 128_000, 8192, 1) == 128_000
+    assert head_return_bytes("D", 128_000, 8192, 4) == 8192 * 4
+
+
+def test_head_compute_and_transfer_zero_bytes():
+    assert output_head_compute_s(0, 500e9) == 0.0
+    assert transfer_time_s(0, 20e6) == 0.0
+    with pytest.raises(AdmissionError):
+        transfer_time_s(0, 0)                           # débit <= 0 refusé
+    with pytest.raises(AdmissionError):
+        transfer_time_s(-1, 20e6)
+
+
+def test_m2_margin_one_is_allowed():
+    """marge = 1 (100 %) est la borne haute autorisée (§1.6 : marge >= 10 %)."""
+    v = m2_is_valid(1 * GIB, 0, 0, [8 * GIB, 8 * GIB], margin=1)
+    assert v.margin == 1 * GIB and v.required == 2 * GIB
+    with pytest.raises(AdmissionError):
+        m2_is_valid(1, 0, 0, [8 * GIB, 8 * GIB], margin="1.000000000001")  # > 1 refusé
+
+
+def test_m2_hosts_count_bounds():
+    with pytest.raises(AdmissionError):
+        m2_is_valid(1, 0, 0, list(range(1025)))          # > MAX_HOSTS hôtes
+
+
+def test_estimate_4bit_zero_and_max():
+    assert estimate_4bit_weights(0) == 0
+    with pytest.raises(AdmissionError):
+        estimate_4bit_weights(-1)
+    with pytest.raises(AdmissionError):
+        estimate_4bit_weights(1 << 45)                   # > MAX_PARAMS
+
+
+def test_partition_vram_zero_everything():
+    bd = partition_vram_required(0, 0, 0, concurrency=1)
+    assert bd.total == 0 and bd.margin == 0
+
+
+def test_boundary_journal_first_boundary_ignores_bpv():
+    """§10.5 : première frontière = 4 o/token (ids de token), indépendamment de b."""
+    assert boundary_journal_bytes(8_192, 8192, 2, first_boundary=True) == 8_192 * 4
+    assert boundary_journal_bytes(8_192, 8192, 4, first_boundary=True) == 8_192 * 4
+    with pytest.raises(AdmissionError):
+        boundary_journal_bytes(-1, 8192, 2)
