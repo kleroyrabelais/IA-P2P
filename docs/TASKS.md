@@ -43,7 +43,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-021 | H | WP1 | Handshake fondé sur un vrai manifeste signé (T-012) au lieu de l'empreinte de dev | §6.3, §7.6 | FAIT (Claude) |
 | T-022 | H | WP3 | Plafond de taille par session (§7.5) et contrôle des dtypes négociés au décodage | §7.5 | FAIT (Claude) |
 | T-023 | H | WP2 | Classe numérique : valider le déterminisme du sampler entre plateformes (numpy exp) ; KAT signé | §5.7, §9.7 | FAIT (Claude) |
-| T-024 | H | WP0 | Expérience E2 sur M1 réel (7–8B, safetensors) sur le GPU CUDA | §17.2 E2 | EN COURS (Claude) |
+| T-024 | H | WP0 | Expérience E2 sur M1 réel (7–8B, safetensors) sur le GPU CUDA | §17.2 E2 | À FAIRE |
 | T-205 | L | — | Supprimer les `__pycache__` suivis éventuels, vérifier `.gitattributes` (LF) sur tout le dépôt | — | À FAIRE |
 | T-025 | H | WP2 | Tolérances du KAT : remplacer les valeurs provisoires (f32 1e-4, bf16 0,0625) par plancher de bruit × 2 mesuré ; séparer les nœuds « bit à bit » des nœuds « dans la tolérance » | §16.3 | À FAIRE |
 | T-026 | M | WP3 | Envoyer SESSION_OPEN et le 1er PREFILL sans attendre l'ACK (gain d'un aller-retour sur le TTFT), avec annulation propre en cas de refus | §3.2 TTFT | À FAIRE |
