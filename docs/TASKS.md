@@ -39,9 +39,9 @@ Lots de travail (WP) : CDC Annexe E.2.
 
 | ID | Niv. | WP | Tâche | Réf. CDC | Statut |
 | --- | --- | --- | --- | --- | --- |
-| T-020 | H | WP3 | Message d'ouverture de session dédié (aujourd'hui les paramètres passent en tenseurs annexes du 1er PREFILL) + code `E_PEER_LOST` récupérable | §7.6, §8.8 | À FAIRE |
-| T-021 | H | WP1 | Handshake fondé sur un vrai manifeste signé (T-012) au lieu de l'empreinte de dev | §6.3, §7.6 | À FAIRE |
-| T-022 | H | WP3 | Plafond de taille par session (§7.5) et contrôle des dtypes négociés au décodage | §7.5 | À FAIRE |
-| T-023 | H | WP2 | Classe numérique : valider le déterminisme du sampler entre plateformes (numpy exp) ; KAT signé | §5.7, §9.7 | À FAIRE |
+| T-020 | H | WP3 | Message d'ouverture de session dédié (aujourd'hui les paramètres passent en tenseurs annexes du 1er PREFILL) + code `E_PEER_LOST` récupérable | §7.6, §8.8 | EN COURS (Claude) |
+| T-021 | H | WP1 | Handshake fondé sur un vrai manifeste signé (T-012) au lieu de l'empreinte de dev | §6.3, §7.6 | EN COURS (Claude) |
+| T-022 | H | WP3 | Plafond de taille par session (§7.5) et contrôle des dtypes négociés au décodage | §7.5 | EN COURS (Claude) |
+| T-023 | H | WP2 | Classe numérique : valider le déterminisme du sampler entre plateformes (numpy exp) ; KAT signé | §5.7, §9.7 | EN COURS (Claude) |
 | T-024 | H | WP0 | Expérience E2 sur M1 réel (7–8B, safetensors) sur le GPU CUDA | §17.2 E2 | À FAIRE |
 | T-205 | L | — | Supprimer les `__pycache__` suivis éventuels, vérifier `.gitattributes` (LF) sur tout le dépôt | — | À FAIRE |
