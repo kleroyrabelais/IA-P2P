@@ -29,11 +29,11 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-104 | M | WP1 | CLI `partitioner` : à partir d'un `config.json` HF + safetensors, produire les partitions `[start,end)` et un manifeste conforme à T-012 | §6.2 | À FAIRE |
 | T-105 | M | WP3 | Fuzzing du parseur de trames (hypothesis ou atheris) : aucune exception hors `ProtocolError` | §12.3 | À FAIRE |
 | T-106 | M | WP0 | Fiche E9 : tableau Petals, exo, distributed-llama, prima.cpp, llama.cpp RPC (commit, licence, maintenance, limites) dans `docs/e9-alternatives.md` | §17.2 E9 | À FAIRE |
-| T-200 | L | — | `README.en.md` : traduction anglaise du README | §14.4 | EN COURS (Qwen local) |
-| T-201 | L | — | Glossaire `docs/glossaire.md` à partir de l'Annexe C, FR + EN | Ann. C | EN COURS (Qwen local) |
-| T-202 | L | — | Tests supplémentaires des cas limites de `p2pinfer.memory` (valeurs de l'exemple §10.2, §3.5) | §10.2 | EN COURS (Qwen local) |
-| T-203 | L | — | Fiches de décision ADR-0002.. pour chaque ligne du tableau §1.5 | §1.5 | EN COURS (Qwen local) |
-| T-204 | L | ops | CI GitHub Actions `ops/` + `.github/workflows/tests.yml` : `pip install -e .[dev]` puis `pytest` | §17.4 | EN COURS (Qwen local) |
+| T-200 | L | — | `README.en.md` : traduction anglaise du README | §14.4 | FAIT (Qwen local) |
+| T-201 | L | — | Glossaire `docs/glossaire.md` à partir de l'Annexe C, FR + EN | Ann. C | FAIT (Qwen local) |
+| T-202 | L | — | Tests supplémentaires des cas limites de `p2pinfer.memory` (valeurs de l'exemple §10.2, §3.5) | §10.2 | FAIT (Qwen local) |
+| T-203 | L | — | Fiches de décision ADR-0002.. pour chaque ligne du tableau §1.5 | §1.5 | FAIT (Qwen local) |
+| T-204 | L | ops | CI GitHub Actions `ops/` + `.github/workflows/tests.yml` : `pip install -e .[dev]` puis `pytest` | §17.4 | FAIT (Qwen local) |
 
 ## Partie 3 — Suites issues de la relecture de la Partie 1 (Claude)
 
@@ -44,7 +44,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-022 | H | WP3 | Plafond de taille par session (§7.5) et contrôle des dtypes négociés au décodage | §7.5 | FAIT (Claude) |
 | T-023 | H | WP2 | Classe numérique : valider le déterminisme du sampler entre plateformes (numpy exp) ; KAT signé | §5.7, §9.7 | FAIT (Claude) |
 | T-024 | H | WP0 | Expérience E2 sur M1 réel (7–8B, safetensors) sur le GPU CUDA | §17.2 E2 | À FAIRE |
-| T-205 | L | — | Supprimer les `__pycache__` suivis éventuels, vérifier `.gitattributes` (LF) sur tout le dépôt | — | EN COURS (Qwen local) |
+| T-205 | L | — | Supprimer les `__pycache__` suivis éventuels, vérifier `.gitattributes` (LF) sur tout le dépôt | — | FAIT (Qwen local) |
 | T-025 | H | WP2 | Tolérances du KAT : remplacer les valeurs provisoires (f32 1e-4, bf16 0,0625) par plancher de bruit × 2 mesuré ; séparer les nœuds « bit à bit » des nœuds « dans la tolérance » | §16.3 | À FAIRE |
 | T-026 | M | WP3 | Envoyer SESSION_OPEN et le 1er PREFILL sans attendre l'ACK (gain d'un aller-retour sur le TTFT), avec annulation propre en cas de refus | §3.2 TTFT | À FAIRE |
-| T-206 | L | — | Documenter dans `docs/protocole.md` la disposition binaire des trames (lire `protocol.py` + `conformance/frames/index.json`) | §16.4 | EN COURS (Qwen local) |
+| T-206 | L | — | Documenter dans `docs/protocole.md` la disposition binaire des trames (lire `protocol.py` + `conformance/frames/index.json`) | §16.4 | FAIT (Qwen local) |
