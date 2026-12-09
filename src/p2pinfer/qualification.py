@@ -396,13 +396,17 @@ def verify_qualification(result: Any, presenter_public_key: Ed25519PublicKey | b
 
 def qualification_state(result: Any, now: datetime,
                         presenter_public_key: Ed25519PublicKey | bytes, *,
-                        trusted_references: Mapping[str, str] | None = None) -> str:
-    """État : ``rejected`` (faux, autre nœud), ``expired``, ``quarantine`` ou ``qualified``.
+                        trusted_references: Mapping[str, str] | None = None,
+                        require_bitwise: bool = False) -> str:
+    """Renvoie ``rejected``, ``expired``, ``quarantine`` ou ``qualified``.
 
-    ``trusted_references`` (empreinte → classe numérique, cf. ``verify_kat_reference``) : si
-    fourni, un résultat portant sur une référence inconnue ou une autre classe est rejeté.
+    Quand ``trusted_references`` est fourni (empreinte → classe numérique), le résultat
+    doit correspondre à une référence connue. Si ``require_bitwise`` est vrai, un KAT
+    réussi dans la tolérance est rejeté par la politique d'admission.
     """
     now = _check_now(now)
+    if not isinstance(require_bitwise, bool):
+        raise _err(ErrorCode.E_INTERNAL, "require_bitwise doit être un booléen")
     try:
         verify_qualification(result, presenter_public_key)
         issued, expires = _parse_time(result["issued_at"]), _parse_time(result["expires_at"])
@@ -417,19 +421,27 @@ def qualification_state(result: Any, now: datetime,
         return REJECTED  # validité auto-prolongée ou résultat daté du futur
     if now >= expires:
         return EXPIRED
-    return QUALIFIED if result["passed"] else QUARANTINE
+    if not result["passed"]:
+        return QUARANTINE
+    if require_bitwise and result["match"] != "bitwise":
+        return REJECTED
+    return QUALIFIED
 
 
 def is_admissible(result: Any, now: datetime, presenter_public_key: Ed25519PublicKey | bytes, *,
-                  trusted_references: Mapping[str, str] | None = None) -> bool:
-    """Vrai seulement pour un KAT réussi, valide, non expiré et présenté par son propre nœud."""
-    return qualification_state(result, now, presenter_public_key,
-                               trusted_references=trusted_references) == QUALIFIED
+                  trusted_references: Mapping[str, str] | None = None,
+                  require_bitwise: bool = False) -> bool:
+    """Indique si le KAT satisfait la politique de ``qualification_state``."""
+    state = qualification_state(result, now, presenter_public_key,
+                                trusted_references=trusted_references, require_bitwise=require_bitwise)
+    return state == QUALIFIED
 
 
 def demonstrated_class(result: Any, now: datetime,
                        presenter_public_key: Ed25519PublicKey | bytes, *,
-                       trusted_references: Mapping[str, str] | None = None) -> str | None:
-    """Classe numérique démontrée (une classe déclarée mais non démontrée est ignorée)."""
-    ok = is_admissible(result, now, presenter_public_key, trusted_references=trusted_references)
+                       trusted_references: Mapping[str, str] | None = None,
+                       require_bitwise: bool = False) -> str | None:
+    """Renvoie la classe numérique démontrée selon la politique de ``qualification_state``."""
+    ok = is_admissible(result, now, presenter_public_key, trusted_references=trusted_references,
+                       require_bitwise=require_bitwise)
     return result["numerical_class"] if ok else None

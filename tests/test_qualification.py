@@ -80,6 +80,9 @@ def test_kat_pass_bitwise(dtype):
     assert q.is_admissible(res, NOW, PUB_A)
     assert q.is_admissible(res, NOW + timedelta(hours=23, minutes=59), PUB_A)
     assert q.demonstrated_class(res, NOW, PUB_A) == res["numerical_class"]
+    assert q.qualification_state(res, NOW, PUB_A, require_bitwise=True) == q.QUALIFIED
+    assert q.is_admissible(res, NOW, PUB_A, require_bitwise=True)
+    assert q.demonstrated_class(res, NOW, PUB_A, require_bitwise=True) == res["numerical_class"]
 
 
 def test_kat_weights_and_input_exact_in_bf16():
@@ -100,6 +103,7 @@ def test_mismatch_quarantine():
     assert res["passed"] is False and res["status"] == q.QUARANTINE and res["match"] == "mismatch"
     assert res["numerical_class"] is None and res["reason"] == "sortie hors tolérance"
     assert q.qualification_state(res, NOW, PUB_A) == q.QUARANTINE
+    assert q.qualification_state(res, NOW, PUB_A, require_bitwise=True) == q.QUARANTINE
     assert not q.is_admissible(res, NOW, PUB_A)
     assert q.demonstrated_class(res, NOW, PUB_A) is None
 
@@ -115,7 +119,14 @@ def test_tolerance_match():
     r = _resign(r)
     res = q.run_kat(q.load_kat_engine("float32"), q.KAT_PARTITION, r, TRUSTED, NOW, NODE_A)
     assert res["passed"] is True and res["match"] == "tolerance" and 0 < res["max_abs_error"] <= 1e-4
+    assert q.qualification_state(res, NOW, PUB_A) == q.QUALIFIED
     assert q.is_admissible(res, NOW, PUB_A)
+    assert q.demonstrated_class(res, NOW, PUB_A) == res["numerical_class"]
+    assert q.qualification_state(res, NOW, PUB_A, require_bitwise=True) == q.REJECTED
+    assert not q.is_admissible(res, NOW, PUB_A, require_bitwise=True)
+    assert q.demonstrated_class(res, NOW, PUB_A, require_bitwise=True) is None
+    assert q.qualification_state(res, NOW + q.DEFAULT_VALIDITY, PUB_A, require_bitwise=True) == q.EXPIRED
+    assert code(q.qualification_state, res, NOW, PUB_A, require_bitwise="false") == ErrorCode.E_INTERNAL
 
 
 def _resign(r):
@@ -194,6 +205,7 @@ def test_trusted_references_binding():
     assert not q.is_admissible(res, NOW, PUB_A, trusted_references={})
     assert not q.is_admissible(res, NOW, PUB_A, trusted_references={fp: "autre/classe"})
     assert q.demonstrated_class(res, NOW, PUB_A, trusted_references={}) is None
+    assert q.demonstrated_class(res, NOW, PUB_A, trusted_references={}, require_bitwise=True) is None
 
 
 @pytest.mark.parametrize("setup,reason", [
