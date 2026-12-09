@@ -59,4 +59,4 @@ Lots de travail (WP) : CDC Annexe E.2.
 
 | ID | Niv. | WP | Tâche | Réf. CDC | Statut |
 | --- | --- | --- | --- | --- | --- |
-| T-028 | M | WP5 | Plan de coupure contiguë `[start, end)` vérifié hôte par hôte (budget local, quota, engagements, frais fixes, copie de poids liés) et verdict M2 v9 : la somme des VRAM n'est qu'un premier filtre | v9 §1.6, §10.1 | EN COURS (Opus 5.5) |
+| T-028 | M | WP5 | Plan de coupure contiguë `[start, end)` vérifié hôte par hôte (budget local, quota, engagements, frais fixes, copie de poids liés) et verdict M2 v9 : la somme des VRAM n'est qu'un premier filtre | v9 §1.6, §10.1 | FAIT (Opus 5.5) — API partagée : `host_budget`, `contiguous_plan` et `m2_plan_verdict` ajoutés à `p2pinfer.memory` ; `m2_is_valid` inchangé (premier filtre). Plan exact pour l'ordre de chaîne donné, vérifié contre une recherche exhaustive. Ordre des hôtes et coût de placement : §8.2 |
