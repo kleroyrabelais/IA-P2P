@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = ["numpy>=1.26", "torch>=2.4", "jsonschema>=4.20", "cryptography>=42"]
 
 [project.optional-dependencies]
+e2 = ["p2pinfer[weights]", "transformers==4.57.6"]
 weights = ["safetensors>=0.5,<1"]
 dev = ["pytest>=8", "openapi-spec-validator>=0.7,<0.9", "p2pinfer[weights]", "hypothesis>=6,<7"]
 
