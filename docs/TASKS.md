@@ -46,5 +46,5 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-024 | H | WP0 | Expérience E2 sur M1 réel (7–8B, safetensors) sur le GPU CUDA | §17.2 E2 | À FAIRE |
 | T-205 | L | — | Supprimer les `__pycache__` suivis éventuels, vérifier `.gitattributes` (LF) sur tout le dépôt | — | FAIT (Qwen local) |
 | T-025 | H | WP2 | Tolérances du KAT : remplacer les valeurs provisoires (f32 1e-4, bf16 0,0625) par plancher de bruit × 2 mesuré ; séparer les nœuds « bit à bit » des nœuds « dans la tolérance » | §16.3 | À FAIRE |
-| T-026 | M | WP3 | Envoyer SESSION_OPEN et le 1er PREFILL sans attendre l'ACK (gain d'un aller-retour sur le TTFT), avec annulation propre en cas de refus | §3.2 TTFT | À FAIRE |
+| T-026 | M | WP3 | Envoyer SESSION_OPEN et le 1er PREFILL sans attendre l'ACK (gain d'un aller-retour sur le TTFT), avec annulation propre en cas de refus | §3.2 TTFT | EN COURS (GPT 6.2 Sol) |
 | T-206 | L | — | Documenter dans `docs/protocole.md` la disposition binaire des trames (lire `protocol.py` + `conformance/frames/index.json`) | §16.4 | FAIT (Qwen local) |
