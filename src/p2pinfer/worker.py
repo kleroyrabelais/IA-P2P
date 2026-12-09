@@ -458,6 +458,7 @@ class _StageSession:
 
 @dataclass
 class _OpStat:
+    session_id: bytes
     compute_ns: int
     sent_at: float
     bytes_out: int
@@ -588,6 +589,7 @@ class _Connection:
         self.sessions: dict[bytes, _StageSession] = {}
         self.cancelling: set[bytes] = set()
         self.ops: dict[int, _OpStat] = {}
+        self.cancelled_ops = OperationDeduper()
         self.lock = threading.Lock()
         self.q: "queue.Queue[tuple[str, Any]]" = queue.Queue()
         self.closing = False
@@ -742,6 +744,12 @@ class _Connection:
 
     def _do_cancel(self, f: Frame) -> None:
         self._fail_session(f.session_id)
+        with self.lock:
+            # L'aval peut abandonner le PREFILL sans réponse et ne rendre que son crédit.
+            pending = [op_id for op_id, stat in self.ops.items() if stat.session_id == f.session_id]
+            for op_id in pending:
+                del self.ops[op_id]
+                self.cancelled_ops.register(op_id)
         if self.down is not None:
             try:
                 self.down.send(Frame(MessageType.CANCEL, session_id=f.session_id, operation_id=f.operation_id))
@@ -839,7 +847,7 @@ class _Connection:
         assert self.down is not None and self.down_credit is not None
         self.down_credit.acquire(self.w.timeout_s)
         with self.lock:
-            self.ops[f.operation_id] = _OpStat(compute_ns, time.perf_counter(), len(data))
+            self.ops[f.operation_id] = _OpStat(f.session_id, compute_ns, time.perf_counter(), len(data))
         self.down.send_raw(data)
 
     def _reply(self, f: Frame, s: _StageSession, logits: torch.Tensor, fwd_ns: int) -> None:
@@ -885,13 +893,18 @@ class _Connection:
                 if mt is MessageType.CREDIT:
                     self.down_credit.grant(f.control.credits)
                 elif mt is MessageType.ERROR:
+                    ref_op = f.control.ref_operation_id
                     with self.lock:
-                        self.ops.pop(f.control.ref_operation_id, None)
-                    self.up.send(f)
+                        self.ops.pop(ref_op, None)
+                        cancelled = ref_op in self.cancelled_ops
+                    if not cancelled:
+                        self.up.send(f)
                 elif mt is MessageType.SESSION_ACK:
                     self.up.send(f)
                 elif mt is MessageType.ACTIVATION:
-                    self.up.send(self._relay_reply(f))
+                    reply = self._relay_reply(f)
+                    if reply is not None:
+                        self.up.send(reply)
                 else:
                     raise _malformed(f"{mt.name} inattendu sur le lien aval")
             except P2PError as e:
@@ -899,8 +912,14 @@ class _Connection:
                     return
                 self.up.send_error(e, f.operation_id)
 
-    def _relay_reply(self, f: Frame) -> Frame:
+    def _relay_reply(self, f: Frame) -> Optional[Frame]:
         """Ajoute la ligne de statistiques de cet étage à la réponse du dernier étage."""
+        with self.lock:
+            if f.operation_id in self.cancelled_ops:
+                return None
+            op = self.ops.pop(f.operation_id, None)
+        if op is None or op.session_id != f.session_id:
+            raise _malformed("réponse pour une opération inconnue de cette session")
         tm = _tensor_map(f)
         if set(tm) != {SAMPLED_TOKEN, HOP_STATS}:
             raise _malformed("réponse aval invalide")
@@ -908,10 +927,6 @@ class _Connection:
         if stats.dtype.kind != "i" or stats.ndim != 2 or stats.shape[1] != HOP_STATS_COLS \
                 or not 1 <= stats.shape[0] < MAX_HOPS:
             raise _malformed("HOP_STATS invalide")
-        with self.lock:
-            op = self.ops.pop(f.operation_id, None)
-        if op is None:
-            raise _malformed("réponse pour une opération inconnue")
         rtt = int((time.perf_counter() - op.sent_at) * 1e9)
         row = torch.tensor([[op.compute_ns, rtt, op.bytes_out]], dtype=torch.int64)
         merged = torch.cat([torch.from_numpy(stats), row])

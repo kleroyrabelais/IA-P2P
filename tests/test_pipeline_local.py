@@ -6,11 +6,13 @@ Les workers sont de vrais sous-processus sur ports éphémères ; tous les liens
 from __future__ import annotations
 
 import socket
+import threading
 
 import pytest
 import torch
 
 from p2pinfer.errors import ErrorCode, P2PError
+from p2pinfer.memory import kv_bytes_per_token
 from p2pinfer.model import ModelConfig
 from p2pinfer.pipeline_client import PipelineClient, PipelineConfig, reference_generate
 from p2pinfer.protocol import (
@@ -18,7 +20,7 @@ from p2pinfer.protocol import (
 )
 from p2pinfer.sampling import SamplingParams
 from p2pinfer.worker import (
-    SAMPLED_TOKEN, TOKEN_IDS, Link, handshake_initiator, launch_worker, local_fingerprint, make_hello,
+    SAMPLED_TOKEN, TOKEN_IDS, Link, StageWorker, handshake_initiator, launch_worker, local_fingerprint, make_hello,
     numeric_class, session_open_from_params,
 )
 
@@ -219,6 +221,72 @@ def test_request_validation_before_sending(pipeline):
 
 
 # --------------------------------------------------------------------------- annulation, idempotence, crédits
+
+
+def test_session_open_and_prefill_precede_first_read(pipeline, monkeypatch):
+    w0, _ = pipeline
+    params = SamplingParams(temperature=0.0)
+    with _client(w0.port) as c:
+        sent = []
+        send, recv = c.link.send, c.link.recv
+
+        def record_send(frame):
+            sent.append(frame)
+            return send(frame)
+
+        def first_recv():
+            assert [f.message_type for f in sent] == [MessageType.SESSION_OPEN, MessageType.ACTIVATION]
+            assert sent[0].session_id == sent[1].session_id == SID
+            assert sent[1].phase is Phase.PREFILL
+            monkeypatch.setattr(c.link, "recv", recv)
+            return recv()
+
+        monkeypatch.setattr(c.link, "send", record_send)
+        monkeypatch.setattr(c.link, "recv", first_recv)
+        assert c.generate(PROMPT, 1, params, session_id=SID).tokens == \
+            reference_generate(CFG, SEED, PROMPT, 1, params, SID)
+
+
+def test_downstream_open_refusal_cancels_prefill_and_link_can_retry(monkeypatch):
+    params = SamplingParams(temperature=0.0)
+    threads, deterministic = torch.get_num_threads(), torch.are_deterministic_algorithms_enabled()
+    bytes_per_token = kv_bytes_per_token(CFG.n_layers - CUT, CFG.n_kv_heads, CFG.head_dim, 4)
+    w1 = StageWorker(CFG, SEED, CUT, CFG.n_layers, credit=1, kv_budget_bytes=bytes_per_token * len(PROMPT))
+    try:
+        address = w1.bind()
+        threading.Thread(target=w1.serve_forever, daemon=True).start()
+        w0 = launch_worker(SEED, 0, CUT, next_hop=address, credit=1)
+        try:
+            seen = []
+            with _client(w0.port) as c:
+                cancel = c._send_cancel
+                recv = c.link.recv
+
+                def cancel_after_pending_error(sid):
+                    # Décale la livraison de l'erreur du PREFILL jusqu'au prochain appel.
+                    pending = _collect(c.link, lambda frames: any(f.message_type is MessageType.ERROR for f in frames))
+                    assert pending[-1].control.code is ErrorCode.E_INVALID_STATE
+                    replies = iter(pending)
+                    monkeypatch.setattr(c.link, "recv", lambda: next(replies, None) or recv())
+                    monkeypatch.setattr(c, "_send_cancel", cancel)
+                    cancel(sid)
+
+                monkeypatch.setattr(c, "_send_cancel", cancel_after_pending_error)
+                # Deux tokens exigent une case KV supplémentaire, refusée par le dernier étage.
+                with pytest.raises(P2PError) as ei:
+                    c.generate(PROMPT, 2, params, session_id=SID, on_token=lambda i, t: seen.append(t))
+                assert ei.value.code is ErrorCode.E_NO_CAPACITY
+                assert c.export_state()["state"] == "REJECTED"
+                assert c.export_state()["confirmed_tokens"] == seen == []
+                # La reprise sur le même lien avec le même id vérifie la libération du KV et du crédit.
+                result = c.generate(PROMPT, 1, params, session_id=SID)
+                assert result.tokens == reference_generate(CFG, SEED, PROMPT, 1, params, SID)
+        finally:
+            w0.stop()
+    finally:
+        w1.close()
+        torch.set_num_threads(threads)
+        torch.use_deterministic_algorithms(deterministic)
 
 
 def test_cancel_stops_and_releases_kv(pipeline):

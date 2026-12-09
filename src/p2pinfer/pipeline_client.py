@@ -4,8 +4,9 @@ Le client possède l'historique de tokens et la machine à états de session (§
 est réclamé puis confirmé dans le ``TokenLedger`` ; après une panne, la session passe en FAILED
 mais ``export_state`` rend l'historique confirmé (contigu, sans doublon).
 
-Génération sans tokenizer, à partir d'ids : SESSION_OPEN (paramètres exacts, attente de
-SESSION_ACK de toute la chaîne), un PREFILL du prompt puis ``N - 1`` pas DECODE.
+Le client envoie SESSION_OPEN et le PREFILL du prompt successivement, puis attend
+SESSION_ACK de toute la chaîne avant de confirmer le premier token. Viennent ensuite
+``N - 1`` pas DECODE. Le client reçoit directement les ids du prompt.
 Convention d'aléa : le token généré d'indice ``i`` (0 = premier) utilise
 ``prf_uniform(seed, session_id, i, 0)`` ; les pénalités portent sur prompt + tokens générés.
 
@@ -128,6 +129,7 @@ class PipelineClient:
         self.negotiated: Optional[Negotiated] = None
         self._credit: Optional[CreditWindow] = None
         self._op = 0
+        self._previous_session_op = 0
         self._done_ops: set[int] = set()
         self._session: Optional[Session] = None
         self._cancel_requested = False
@@ -147,6 +149,7 @@ class PipelineClient:
             raise
         self.link, self.negotiated = link, neg
         self._credit = CreditWindow(neg.send_credit)
+        self._op = 0
         return neg
 
     def close(self) -> None:
@@ -182,26 +185,32 @@ class PipelineClient:
         return self._op
 
     def _recv_control(self) -> Optional[Frame]:
-        """Lit une trame ; traite CREDIT et ERROR, rend les autres."""
+        """Traite les crédits du lien et écarte les réponses tardives des sessions précédentes."""
         assert self.link is not None and self._credit is not None
         f = self.link.recv()
         if f.message_type is MessageType.CREDIT:
             self._credit.grant(f.control.credits)
             return None
         if f.message_type is MessageType.ERROR:
+            if 0 < f.control.ref_operation_id <= self._previous_session_op:
+                return None
             raise f.control.to_exception()
+        if (f.message_type in (MessageType.SESSION_ACK, MessageType.ACTIVATION)
+                and 0 < f.operation_id <= self._previous_session_op):
+            return None
         return f
 
-    def _open_session(self, sid: bytes, params: SamplingParams, max_context: int) -> None:
-        """SESSION_OPEN puis attente du SESSION_ACK de toute la chaîne."""
+    def _send_open(self, sid: bytes, op: int, params: SamplingParams, max_context: int) -> None:
         assert self.link is not None
-        op = self._next_op()
         body = session_open_from_params(params, max_context, self.config.numeric_class,
                                         self.config.manifest_sha256, privacy=self.config.privacy)
         self.link.send(Frame(MessageType.SESSION_OPEN, sid, op, control=body))
+
+    def _await_session_ack(self, sid: bytes, op: int, max_context: int) -> None:
+        """Attend le SESSION_ACK de toute la chaîne avant de traiter le premier token."""
         while True:
             f = self._recv_control()
-            if f is None or (f.message_type is MessageType.ACTIVATION and f.operation_id in self._done_ops):
+            if f is None:
                 continue
             if f.message_type is not MessageType.SESSION_ACK or f.operation_id != op or f.session_id != sid:
                 raise _err(ErrorCode.E_MALFORMED, "SESSION_ACK attendu")
@@ -283,18 +292,12 @@ class PipelineClient:
         s = Session(sid.hex(), now(), summary, params.seed, max_tokens=max(N, 1))
         self._session = s
         self._cancel_requested = False
+        self._previous_session_op = self._op
+        self._done_ops.clear()
         s.transition(SessionState.ADMITTING, "admit", now())
-        try:
-            self._open_session(sid, params, P + N - 1)
-        except P2PError as e:
-            s.transition(SessionState.REJECTED, e.code.value.lower(), now())
-            self._send_cancel(sid)  # libère les étages qui ont déjà réservé
-            raise
-        s.transition(SessionState.LOADING, "session_ack", now())
-        s.transition(SessionState.READY, "link_ready", now())
-        mask = None
-        if params.allowed_mask is not None:
-            mask = TokenMask(cfg.vocab_size, mask_bytes(params.allowed_mask, cfg.vocab_size))
+        max_context = P + N - 1
+        open_op = self._next_op()
+        open_sent = False
         n_hops = 0
         m = GenerationMetrics(prompt_tokens=P)
         recv0 = self.link.bytes_received
@@ -302,23 +305,39 @@ class PipelineClient:
         t_prev: Optional[float] = None
         tokens: list[int] = []
         try:
+            mask = None
+            if params.allowed_mask is not None:
+                mask = TokenMask(cfg.vocab_size, mask_bytes(params.allowed_mask, cfg.vocab_size))
             for i in range(N):
                 if i == 0:
-                    s.transition(SessionState.PREFILL, "prefill", now())
                     inputs, pos, phase = prompt, 0, Phase.PREFILL
                 else:
                     inputs, pos, phase = [tokens[-1]], P + i - 1, Phase.DECODE
                 op = self._next_op()
-                s.claim_token(i, LAST_STAGE_OWNER, str(op))
                 tensors = [tensor_from_array(TOKEN_IDS, torch.tensor(inputs, dtype=torch.int64))]
-                if i == 0:
-                    if penalties_active(params):
-                        tensors.append(tensor_from_array(PROMPT_HISTORY, torch.tensor(prompt, dtype=torch.int64)))
+                if i == 0 and penalties_active(params):
+                    tensors.append(tensor_from_array(PROMPT_HISTORY, torch.tensor(prompt, dtype=torch.int64)))
                 frame = Frame(MessageType.ACTIVATION, sid, op, i, pos, phase, tuple(tensors),
                               SamplingState(params.seed, i, 0), mask)
                 self._acquire_credit(sid, i)
-                t_send = time.perf_counter()
-                sent = self.link.send(frame)
+                try:
+                    if i == 0:
+                        self._send_open(sid, open_op, params, max_context)
+                        open_sent = True
+                    t_send = time.perf_counter()
+                    sent = self.link.send(frame)
+                except P2PError:
+                    # Après un échec d'encodage, le pair dispose encore du crédit.
+                    if not self.link.closed:
+                        assert self._credit is not None
+                        self._credit.grant(1)
+                    raise
+                if i == 0:
+                    self._await_session_ack(sid, open_op, max_context)
+                    s.transition(SessionState.LOADING, "session_ack", now())
+                    s.transition(SessionState.READY, "link_ready", now())
+                    s.transition(SessionState.PREFILL, "prefill", now())
+                s.claim_token(i, LAST_STAGE_OWNER, str(op))
                 reply = None
                 while reply is None:
                     reply = self._pump(sid, op, i)
@@ -337,9 +356,12 @@ class PipelineClient:
                     break
         except P2PError as e:
             m.total_s = time.perf_counter() - t_start
-            if not s.is_terminal:
+            if s.state is SessionState.ADMITTING:
+                s.transition(SessionState.REJECTED, e.code.value.lower(), now())
+            elif not s.is_terminal:
                 s.fail(e.code.value.lower(), now())
-            self._send_cancel(sid)  # libère le KV des étages encore joignables
+            if open_sent:
+                self._send_cancel(sid)  # libère le KV des étages encore joignables
             raise
         cancelled = self._cancel_requested and len(tokens) < N
         self._send_cancel(sid)
