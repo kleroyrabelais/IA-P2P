@@ -204,10 +204,13 @@ class M2Verdict:
 
 def m2_is_valid(weights: int, kv_at_ctx: int, workspace: int, hosts_total_vram: list[int],
                 margin: float | Fraction | str = MIN_MARGIN) -> M2Verdict:
-    """Règle M2 (§1.6) : ``requis > VRAM_utile(chaque hôte)`` et ``requis ≤ Σ VRAM_utile``.
+    """Premier filtre M2 (§1.6) : ``requis > VRAM_utile(chaque hôte)`` et ``requis ≤ Σ VRAM_utile``.
 
     ``requis = (poids + KV + workspace) × (1 + marge)`` ; répartir ``requis`` sur les hôtes
     équivaut à laisser au moins ``marge`` de la charge de chaque hôte en réserve.
+
+    Ce filtre ne prouve pas l'exécutabilité (v9 §1.6) : la preuve exige une coupure contiguë
+    dont chaque plage tient dans le budget de son hôte, voir :func:`m2_plan_verdict`.
     """
     m = _frac("margin", margin, MIN_MARGIN, MAX_MARGIN)
     if not isinstance(hosts_total_vram, (list, tuple)):
@@ -230,6 +233,167 @@ def m2_is_valid(weights: int, kv_at_ctx: int, workspace: int, hosts_total_vram: 
         reasons.append("au moins deux hôtes sont nécessaires")
     return M2Verdict(not reasons, required, margin_b, usable, usable_sum, fits_single, fits_sum,
                      tuple(reasons))
+
+
+# --- Coupure contiguë vérifiée hôte par hôte (v9 §1.6, §10.1) ----------------------------------
+
+MAX_GROUPS = MAX_LAYERS + 2  # couches + embedding + tête
+
+
+def host_budget(total_vram: int, quota: int | None = None, committed: int = 0) -> int:
+    """Budget local d'un appareil (§10.1) : ``min(VRAM utile, quota) − engagements``, borné à 0.
+
+    ``committed`` ne doit contenir que les budgets engagés qui ne sont pas déjà déduits de
+    ``total_vram`` : une même réservation n'est jamais retranchée deux fois.
+    """
+    avail = usable_vram(total_vram)
+    if quota is not None:
+        avail = min(avail, _bytes("quota", quota))
+    return max(0, avail - _bytes("committed", committed))
+
+
+@dataclass(frozen=True)
+class HostSlice:
+    """Plage ``[start, end)`` de groupes indivisibles portée par un hôte de la chaîne."""
+
+    host: int       # indice dans ``host_budgets`` (ordre de la chaîne)
+    start: int
+    end: int
+    subtotal: int   # groupes + frais fixes de l'hôte + copie éventuelle de poids liés
+    margin: int     # ceil(subtotal × marge)
+    budget: int
+
+    @property
+    def total(self) -> int:
+        return self.subtotal + self.margin
+
+
+@dataclass(frozen=True)
+class ContiguousPlan:
+    """Résultat de :func:`contiguous_plan` ; ``slices`` est vide si ``feasible`` est faux."""
+
+    feasible: bool
+    slices: tuple[HostSlice, ...]
+    reasons: tuple[str, ...]
+
+
+def _seq(name: str, value: object, hi: int) -> list[int]:
+    if not isinstance(value, (list, tuple)):
+        raise AdmissionError(ErrorCode.E_MALFORMED, f"{name} doit être une liste")
+    if not 1 <= len(value) <= hi:
+        raise AdmissionError(ErrorCode.E_LIMIT, f"taille de {name} hors de [1, {hi}]")
+    out = [_bytes(f"{name}[{i}]", v) for i, v in enumerate(value)]
+    if sum(out) > MAX_BYTES:
+        raise AdmissionError(ErrorCode.E_LIMIT, f"somme de {name} hors plafond")
+    return out
+
+
+class _Cost:
+    """Charge exacte d'une plage sur un hôte, à partir des sommes préfixes des groupes."""
+
+    def __init__(self, group_bytes: object, host_budgets: object, host_overhead: object,
+                 tied_copy_bytes: object, margin: object) -> None:
+        self.m = _frac("margin", margin, MIN_MARGIN, MAX_MARGIN)
+        groups = _seq("group_bytes", group_bytes, MAX_GROUPS)
+        self.budgets = _seq("host_budgets", host_budgets, MAX_HOSTS)
+        if isinstance(host_overhead, (list, tuple)):
+            self.overhead = _seq("host_overhead", host_overhead, MAX_HOSTS)
+            if len(self.overhead) != len(self.budgets):
+                raise AdmissionError(ErrorCode.E_MALFORMED,
+                                     "host_overhead et host_budgets de tailles différentes")
+        else:
+            self.overhead = [_bytes("host_overhead", host_overhead)] * len(self.budgets)
+        self.tied = _bytes("tied_copy_bytes", tied_copy_bytes)
+        self.n = len(groups)
+        self.prefix = [0]
+        for g in groups:
+            self.prefix.append(self.prefix[-1] + g)
+
+    def slice(self, host: int, start: int, end: int, tied: bool = False) -> HostSlice:
+        sub = (self.prefix[end] - self.prefix[start] + self.overhead[host]
+               + (self.tied if tied else 0))
+        return HostSlice(host, start, end, sub, _ceil_mul(sub, self.m), self.budgets[host])
+
+    def fits(self, host: int, start: int, end: int, tied: bool = False) -> bool:
+        s = self.slice(host, start, end, tied)
+        return s.total <= s.budget
+
+
+def contiguous_plan(group_bytes: list[int], host_budgets: list[int], *,
+                    host_overhead: int | list[int] = 0, tied_copy_bytes: int = 0,
+                    margin: float | Fraction | str = MIN_MARGIN) -> ContiguousPlan:
+    """Cherche une coupure contiguë dont chaque plage tient dans le budget de son hôte (§10.1).
+
+    ``group_bytes`` liste, dans l'ordre du modèle, des groupes indivisibles (embedding, couches,
+    tête…) avec leurs poids résidents et leur KV au contexte et à la concurrence de recette.
+    ``host_budgets`` donne le budget local de chaque hôte (:func:`host_budget`) dans l'ordre de
+    la chaîne. ``host_overhead`` (pic d'activations, buffers moteur, fragmentation) est imputé à
+    chaque hôte utilisé. ``tied_copy_bytes`` est la copie des poids liés (embedding = tête)
+    imputée à l'hôte portant le dernier groupe s'il diffère de celui qui porte le premier.
+    La marge (≥ 10 %) s'ajoute au sous-total de chaque hôte, arrondie à l'octet supérieur.
+
+    Un hôte peut rester sans plage. Pour l'ordre de chaîne donné, le résultat est exact : un plan
+    est trouvé si et seulement s'il en existe un. L'optimisation du coût relève du §8.2.
+    """
+    c = _Cost(group_bytes, host_budgets, host_overhead, tied_copy_bytes, margin)
+    hosts = len(c.budgets)
+    # reach[h] : plus long préfixe de groupes couvrable par les hôtes 0..h-1 (remplissage glouton,
+    # optimal car la charge d'une plage croît avec la plage).
+    reach, greedy = [0], []
+    for h in range(hosts):
+        start = end = reach[-1]
+        while end < c.n and c.fits(h, start, end + 1):
+            end += 1
+        greedy.append((start, end))
+        reach.append(end)
+    for last in range(hosts):
+        # Tout préfixe ≤ reach[last] est atteignable en tronquant les plages gloutonnes
+        # (sous-plages d'une plage admissible). Le dernier hôte porte soit tout le modèle
+        # (cut = 0, sans copie liée), soit la plus courte queue possible (copie imputée).
+        for cut in dict.fromkeys((0, min(reach[last], c.n - 1))):
+            if not c.fits(last, cut, c.n, tied=cut > 0):
+                continue
+            slices = [c.slice(h, s, min(e, cut)) for h, (s, e) in enumerate(greedy[:last])
+                      if s < min(e, cut)]
+            slices.append(c.slice(last, cut, c.n, tied=cut > 0))
+            return ContiguousPlan(True, tuple(slices), ())
+    return ContiguousPlan(False, (), (
+        f"aucune coupure contiguë de {c.n} groupe(s) ne respecte le budget de chacun des "
+        f"{hosts} hôte(s) dans l'ordre de la chaîne",))
+
+
+@dataclass(frozen=True)
+class M2PlanVerdict:
+    """Verdict M2 v9 (§1.6) : plan contigu à au moins deux hôtes, aucun hôte seul suffisant."""
+
+    valid: bool
+    plan: ContiguousPlan
+    single_hosts: tuple[int, ...]   # hôtes capables de porter seuls tout le modèle (doit être vide)
+    reasons: tuple[str, ...]
+
+
+def m2_plan_verdict(group_bytes: list[int], host_budgets: list[int], *,
+                    host_overhead: int | list[int] = 0, tied_copy_bytes: int = 0,
+                    margin: float | Fraction | str = MIN_MARGIN) -> M2PlanVerdict:
+    """Règle M2 v9 (§1.6) : la somme des budgets n'est qu'un premier filtre.
+
+    Valide si et seulement si aucun hôte ne peut exécuter seul le modèle et qu'une coupure
+    contiguë ``[start, end)`` répartie sur au moins deux hôtes respecte le budget de chacun.
+    """
+    c = _Cost(group_bytes, host_budgets, host_overhead, tied_copy_bytes, margin)
+    plan = contiguous_plan(group_bytes, host_budgets, host_overhead=host_overhead,
+                           tied_copy_bytes=tied_copy_bytes, margin=margin)
+    single = tuple(h for h in range(len(c.budgets)) if c.fits(h, 0, c.n))
+    reasons: list[str] = []
+    if len(c.budgets) < 2:
+        reasons.append("au moins deux hôtes sont nécessaires")
+    if single:
+        reasons.append(f"hôte(s) {list(single)} capable(s) de porter seul(s) le modèle : "
+                       "la distribution n'est pas démontrée")
+    reasons.extend(plan.reasons)
+    if plan.feasible and len(plan.slices) < 2 and not single:
+        reasons.append("le plan n'utilise qu'un hôte")
+    return M2PlanVerdict(not reasons, plan, single, tuple(reasons))
 
 
 def estimate_4bit_weights(params: int) -> int:
