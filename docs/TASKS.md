@@ -54,3 +54,9 @@ Lots de travail (WP) : CDC Annexe E.2.
 | ID | Niv. | WP | Tâche | Réf. CDC | Statut |
 | --- | --- | --- | --- | --- | --- |
 | T-027 | H | WP0 | Relire la v8 et rédiger la proposition complète de v9 dans docs | §1.6, §3.2, §16–20 | FAIT (ChatGPT) — [Proposition v9 complète](cahier-des-charges-v9.md), 21 chapitres et 5 annexes. Preuves du profil 0, recette LAN M1 et bénéfice mémoire M2 distingués. |
+
+## Partie 5 — Suites de la proposition v9
+
+| ID | Niv. | WP | Tâche | Réf. CDC | Statut |
+| --- | --- | --- | --- | --- | --- |
+| T-028 | M | WP5 | Plan de coupure contiguë `[start, end)` vérifié hôte par hôte (budget local, quota, engagements, frais fixes, copie de poids liés) et verdict M2 v9 : la somme des VRAM n'est qu'un premier filtre | v9 §1.6, §10.1 | EN COURS (Opus 5.5) |
