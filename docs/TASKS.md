@@ -48,3 +48,9 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-025 | H | WP2 | Tolérances du KAT : remplacer les valeurs provisoires (f32 1e-4, bf16 0,0625) par plancher de bruit × 2 mesuré ; séparer les nœuds « bit à bit » des nœuds « dans la tolérance » | §16.3 | BLOQUÉ (seconde classe de GPU requise) — Capture BF16 M1 sur 1 024 positions disponible. Filtre require_bitwise ajouté à qualification_state, is_admissible et demonstrated_class, avec tests. Seuils KAT à calibrer. |
 | T-026 | M | WP3 | Envoyer SESSION_OPEN et le 1er PREFILL sans attendre l'ACK (gain d'un aller-retour sur le TTFT), avec annulation propre en cas de refus et reprise sur le même lien | §3.2 TTFT | FAIT (GPT 6.2 Sol) |
 | T-206 | L | — | Documenter dans `docs/protocole.md` la disposition binaire des trames (lire `protocol.py` + `conformance/frames/index.json`) | §16.4 | FAIT (Qwen local) |
+
+## Partie 4 — Révision du cahier des charges
+
+| ID | Niv. | WP | Tâche | Réf. CDC | Statut |
+| --- | --- | --- | --- | --- | --- |
+| T-027 | H | WP0 | Relire la v8 et rédiger la proposition complète de v9 dans docs | §1.6, §3.2, §16–20 | EN COURS (ChatGPT) |
