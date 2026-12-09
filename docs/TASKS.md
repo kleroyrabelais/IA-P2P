@@ -53,4 +53,4 @@ Lots de travail (WP) : CDC Annexe E.2.
 
 | ID | Niv. | WP | Tâche | Réf. CDC | Statut |
 | --- | --- | --- | --- | --- | --- |
-| T-027 | H | WP0 | Relire la v8 et rédiger la proposition complète de v9 dans docs | §1.6, §3.2, §16–20 | EN COURS (ChatGPT) |
+| T-027 | H | WP0 | Relire la v8 et rédiger la proposition complète de v9 dans docs | §1.6, §3.2, §16–20 | FAIT (ChatGPT) — [Proposition v9 complète](cahier-des-charges-v9.md), 21 chapitres et 5 annexes. Preuves du profil 0, recette LAN M1 et bénéfice mémoire M2 distingués. |
