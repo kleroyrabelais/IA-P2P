@@ -8,7 +8,7 @@ import os
 import secrets
 import time
 import uuid
-from contextlib import closing
+from contextlib import ExitStack, closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import torch
@@ -17,6 +17,8 @@ from .engine import Phase, TorchReferenceEngine
 from .errors import ErrorCode, P2PError
 from .model import ModelConfig, PartitionSpec, init_state_dict
 from .sampling import SamplingParams, sample_option_a, validate_params
+from .pipeline_client import PipelineClient, PipelineConfig
+from .worker import launch_worker
 
 MODEL_ID = "p2pinfer-dev/tiny-llama-byte-v1"
 MAX_BODY = 64 * 1024
@@ -154,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
             prompt, count, params, stream = parse_request(body, self.server.config)
             sid = uuid.uuid4().hex
             base = {"id": "chatcmpl-" + sid, "model": MODEL_ID, "created": int(time.time())}
-            with closing(generate(self.server.engine, sid, prompt, count, params)) as pieces:
+            with closing(self.server.generate(sid, prompt, count, params)) as pieces:
                 if stream:
                     first = next(pieces)  # admission et premier calcul avant de valider HTTP 200
                     self.send_response(200)
@@ -185,7 +187,9 @@ class Handler(BaseHTTPRequestHandler):
             if streaming:
                 self.event({"error": {"code": exc.code.value, "message": "Génération interrompue"}})
             else:
-                status = 500 if exc.code == ErrorCode.E_INTERNAL else 400
+                status = 503 if exc.code in (ErrorCode.E_PEER_LOST, ErrorCode.E_NO_CAPACITY) else 400
+                if exc.code == ErrorCode.E_INTERNAL:
+                    status = 500
                 self.error(status, exc.code.value, str(exc))
         except (ValueError, RecursionError, OverflowError):
             self.error(400, "E_MALFORMED", "Corps JSON ou paramètre invalide")
@@ -200,25 +204,64 @@ def unique_fields(pairs):
     return result
 
 
-def create_server(key, port=8000):
+class ChatServer(HTTPServer):
+    def server_close(self):
+        try:
+            self.resources.close()
+        finally:
+            super().server_close()
+
+    def generate(self, sid, prompt, count, params):
+        if self.pipeline is None:
+            yield from generate(self.engine, sid, prompt, count, params)
+            return
+        decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        # Le serveur traite une requête à la fois sur un lien neuf. La graine
+        # détermine le flux PRF, y compris pour deux appels JSON et SSE identiques.
+        sampling_sid = b"localapi" + params.seed.to_bytes(8, "little")
+        with PipelineClient(self.pipeline) as client:
+            with closing(client.iter_tokens(prompt, count, params, session_id=sampling_sid)) as tokens:
+                for index, token in enumerate(tokens):
+                    yield decoder.decode(bytes([token]), final=index == count - 1)
+
+    def __init__(self, address):
+        self.resources = ExitStack()
+        self.pipeline = None
+        super().__init__(address, Handler)
+
+
+def create_server(key, port=8000, *, pipeline=False):
     if not key or not key.isascii() or any(not 33 <= ord(c) <= 126 for c in key):
         raise ValueError("P2PINFER_API_KEY doit contenir une clé ASCII non vide, sans espaces")
     cfg = ModelConfig()
-    engine = TorchReferenceEngine()
-    engine.load_partition(cfg, PartitionSpec(0, cfg.n_layers, True, True), init_state_dict(cfg, 42))
-    server = HTTPServer(("127.0.0.1", port), Handler)
-    server.authorization = ("Bearer " + key).encode("ascii")
-    server.config, server.engine = cfg, engine
+    server = ChatServer(("127.0.0.1", port))
+    try:
+        server.authorization = ("Bearer " + key).encode("ascii")
+        server.config = cfg
+        if pipeline:
+            cut = cfg.n_layers // 2
+            tail = launch_worker(42, cut, cfg.n_layers, n_layers=cfg.n_layers)
+            server.resources.callback(tail.stop)
+            first = launch_worker(42, 0, cut, n_layers=cfg.n_layers, next_hop=(tail.host, tail.port))
+            server.resources.callback(first.stop)
+            server.pipeline = PipelineConfig.for_local_model(cfg, 42, first.port)
+        else:
+            server.engine = TorchReferenceEngine()
+            server.engine.load_partition(cfg, PartitionSpec(0, cfg.n_layers, True, True), init_state_dict(cfg, 42))
+    except BaseException:
+        server.server_close()
+        raise
     return server
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--pipeline", action="store_true", help="répartir le modèle sur deux workers loopback")
     args = parser.parse_args()
     torch.set_num_threads(1)
     try:
-        with create_server(os.environ.get("P2PINFER_API_KEY"), args.port) as server:
+        with create_server(os.environ.get("P2PINFER_API_KEY"), args.port, pipeline=args.pipeline) as server:
             server.serve_forever()
     except ValueError as exc:
         parser.error(str(exc))

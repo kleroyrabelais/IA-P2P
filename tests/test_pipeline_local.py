@@ -303,6 +303,17 @@ def test_cancel_stops_and_releases_kv(pipeline):
         assert c.generate(PROMPT, 10, params, session_id=SID).tokens == ref
 
 
+def test_stream_close_releases_both_workers(pipeline):
+    first, _ = pipeline
+    params = SamplingParams(seed=11)
+    with _client(first.port) as client:
+        stream = client.iter_tokens(PROMPT, 10, params, session_id=SID)
+        first_token = next(stream)
+        stream.close()
+        assert client.session.journal[-2].kind == "cancel"
+        assert client.generate(PROMPT, 1, params, session_id=SID).tokens == [first_token]
+
+
 def test_duplicate_operation_id_is_not_reapplied(pipeline):
     w0, _ = pipeline
     ref = reference_generate(CFG, SEED, PROMPT, 2, SamplingParams(temperature=0.0), SID)

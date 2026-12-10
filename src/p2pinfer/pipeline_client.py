@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import time
+from contextlib import closing
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional, Sequence
 
@@ -276,6 +277,19 @@ class PipelineClient:
                  session_id: Optional[bytes] = None,
                  on_token: Optional[Callable[[int, int], None]] = None) -> GenerationResult:
         """PREFILL puis DECODE jusqu'à ``max_new_tokens`` ; lève ``P2PError`` en cas de panne."""
+        with closing(self.iter_tokens(prompt_ids, max_new_tokens, params, session_id=session_id)) as stream:
+            index = 0
+            while True:
+                try:
+                    token = next(stream)
+                except StopIteration as end:
+                    return end.value
+                if on_token is not None:
+                    on_token(index, token)
+                index += 1
+
+    def iter_tokens(self, prompt_ids, max_new_tokens, params, *, session_id=None):
+        """Produit chaque token confirmé. Fermer l'itérateur annule la session active."""
         if self.link is None:
             raise _err(ErrorCode.E_INVALID_STATE, "non connecté")
         sid = os.urandom(16) if session_id is None else session_id
@@ -350,10 +364,14 @@ class PipelineClient:
                 n_hops = stats.shape[0]
                 t_prev = t_recv
                 s.transition(SessionState.DECODE, "first_token" if i == 0 else "token", now())
-                if on_token is not None:
-                    on_token(i, tok)
+                yield tok
                 if self._cancel_requested:
                     break
+        except GeneratorExit:
+            self._send_cancel(sid)
+            s.cancel("client_cancel", now())
+            s.transition(SessionState.CLOSED, "released", now())
+            raise
         except P2PError as e:
             m.total_s = time.perf_counter() - t_start
             if s.state is SessionState.ADMITTING:
