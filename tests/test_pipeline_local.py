@@ -21,7 +21,7 @@ from p2pinfer.protocol import (
 )
 from p2pinfer.sampling import SamplingParams
 from p2pinfer.worker import (
-    PROMPT_HISTORY,
+    HOP_STATS, PROMPT_HISTORY,
     SAMPLED_TOKEN, TOKEN_IDS, Link, StageWorker, handshake_initiator, launch_worker, local_fingerprint, make_hello,
     numeric_class, session_open_from_params,
 )
@@ -373,6 +373,36 @@ def test_worker_checks_sampling_before_forward(pipeline, fault):
         assert err.code is ErrorCode.E_MALFORMED and err.ref_operation_id == 2
     finally:
         link.close()
+
+
+@pytest.mark.parametrize("fault", ["phase", "sequence", "index", "stats", "hops", "token", "sampling"])
+def test_invalid_decode_reply_preserves_confirmed_prefix(pipeline, monkeypatch, fault):
+    with _client(pipeline[0].port) as client:
+        recv = client.link.recv
+
+        def altered_reply():
+            frame = recv()
+            if frame.message_type is not MessageType.ACTIVATION or frame.sequence_id != 1:
+                return frame
+            changes = {"phase": {"phase": Phase.PREFILL}, "sequence": {"sequence_id": 0},
+                       "index": {"index": 0}, "sampling": {"sampling": SamplingState(0, 0, 0)}}
+            if fault in changes:
+                return replace(frame, **changes[fault])
+            tensors = {t.name_id: t for t in frame.tensors}
+            if fault == "token":
+                tensors[SAMPLED_TOKEN] = tensor_from_array(SAMPLED_TOKEN, torch.tensor([CFG.vocab_size]))
+            else:
+                stats = torch.zeros((1, 3), dtype=torch.int64)
+                if fault == "stats":
+                    stats[0, 0] = -1
+                tensors[HOP_STATS] = tensor_from_array(HOP_STATS, stats)
+            return replace(frame, tensors=tuple(tensors.values()))
+
+        monkeypatch.setattr(client.link, "recv", altered_reply)
+        with pytest.raises(P2PError) as err:
+            client.generate(PROMPT, 3, SamplingParams(seed=42), session_id=SID)
+        assert err.value.code is ErrorCode.E_MALFORMED
+        assert client.export_state()["next_token_index"] == 1
 
 
 def test_worker_rejects_invalid_session_params(pipeline):

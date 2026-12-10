@@ -31,12 +31,12 @@ from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
 from p2pinfer.model import ModelConfig, PartitionSpec, init_state_dict
 from p2pinfer.protocol import (
     Frame, MessageType, Negotiated, Phase, PrivacyProfile, SamplingState, TokenMask, CreditWindow,
-    tensor_from_array, tensor_to_numpy,
+    tensor_from_array,
 )
 from p2pinfer.sampling import SamplingParams, sample_option_a, validate_params
 from p2pinfer.session import Session, SessionState
 from p2pinfer.worker import (
-    HOP_STATS, HOP_STATS_COLS, LOOPBACK, MAX_HOPS, PROMPT_HISTORY, SAMPLED_TOKEN, TOKEN_IDS, Link,
+    LOOPBACK, MAX_HOPS, PROMPT_HISTORY, TOKEN_IDS, Link, decode_token_reply,
     handshake_initiator, local_fingerprint, make_hello, mask_bytes, numeric_class, penalties_active,
     session_open_from_params,
 )
@@ -229,19 +229,10 @@ class PipelineClient:
             raise _err(ErrorCode.E_MALFORMED, f"{mt.name} inattendu")
         if f.operation_id in self._done_ops:
             return None  # réponse dupliquée : déjà confirmée, ignorée
-        if f.operation_id != expect_op or f.session_id != sid or f.index != token_index:
+        if f.operation_id != expect_op or f.session_id != sid:
             raise _err(ErrorCode.E_MALFORMED, "réponse hors séquence")
-        tm = {t.name_id: t for t in f.tensors}
-        if set(tm) != {SAMPLED_TOKEN, HOP_STATS}:
-            raise _err(ErrorCode.E_MALFORMED, "réponse : tenseurs inattendus")
-        tok = tensor_to_numpy(tm[SAMPLED_TOKEN])
-        stats = tensor_to_numpy(tm[HOP_STATS])
-        if tok.dtype.kind != "i" or tok.shape != (1,) or not 0 <= int(tok[0]) < self.config.model.vocab_size:
-            raise _err(ErrorCode.E_MALFORMED, "token renvoyé invalide")
-        if (stats.dtype.kind != "i" or stats.ndim != 2 or stats.shape[1] != HOP_STATS_COLS
-                or not 1 <= stats.shape[0] <= MAX_HOPS or (stats < 0).any()):
-            raise _err(ErrorCode.E_MALFORMED, "HOP_STATS invalide")
-        return int(tok[0]), stats[::-1].copy()  # ordre des étages : premier -> dernier
+        token, stats = decode_token_reply(f, token_index, self.config.model.vocab_size, MAX_HOPS)
+        return token, stats[::-1].copy()  # ordre des étages : premier -> dernier
 
     def _acquire_credit(self, sid: bytes, token_index: int) -> None:
         assert self._credit is not None
@@ -357,10 +348,10 @@ class PipelineClient:
                     reply = self._pump(sid, op, i)
                 t_recv = time.perf_counter()
                 tok, stats = reply
+                self._record(m, i, sent, stats, t_send, t_recv, t_start, t_prev)
                 s.confirm_token(i, tok, str(op))
                 self._done_ops.add(op)
                 tokens.append(tok)
-                self._record(m, i, sent, stats, t_send, t_recv, t_start, t_prev)
                 n_hops = stats.shape[0]
                 t_prev = t_recv
                 s.transition(SessionState.DECODE, "first_token" if i == 0 else "token", now())
@@ -413,7 +404,8 @@ class PipelineClient:
         for h in range(k):
             m.bytes_sent_per_hop[h] += sent if h == 0 else int(bytes_out[h - 1])
             upstream_rtt = rtt_ns if h == 0 else float(down_rtt[h - 1])
-            m.overhead_s_per_hop[h].append(max(0.0, upstream_rtt - float(compute[h] + down_rtt[h])) / 1e9)
+            service_ns = int(compute[h]) + int(down_rtt[h])
+            m.overhead_s_per_hop[h].append(max(0.0, upstream_rtt - service_ns) / 1e9)
             m.compute_s_per_stage[h].append(float(compute[h]) / 1e9)
 
 

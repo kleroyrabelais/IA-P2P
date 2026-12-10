@@ -460,6 +460,7 @@ class _StageSession:
 @dataclass
 class _OpStat:
     session_id: bytes
+    sequence: int
     compute_ns: int
     sent_at: float
     bytes_out: int
@@ -467,6 +468,27 @@ class _OpStat:
 
 def _tensor_map(frame: Frame) -> dict[int, Any]:
     return {t.name_id: t for t in frame.tensors}
+
+
+def decode_token_reply(frame: Frame, sequence: int, vocab_size: int, max_hops: int):
+    """Valide la réponse option A avant son relais ou sa confirmation côté client."""
+    phase = Phase.PREFILL if sequence == 0 else Phase.DECODE
+    if (frame.message_type is not MessageType.ACTIVATION or frame.sequence_id != sequence
+            or frame.index != sequence or frame.phase is not phase):
+        raise _malformed("réponse hors phase ou hors séquence")
+    if frame.sampling is not None or frame.token_mask is not None:
+        raise _malformed("paramètres de tirage inattendus en réponse")
+    tm = _tensor_map(frame)
+    if set(tm) != {SAMPLED_TOKEN, HOP_STATS}:
+        raise _malformed("réponse : tenseurs inattendus")
+    token = tensor_to_numpy(tm[SAMPLED_TOKEN])
+    stats = tensor_to_numpy(tm[HOP_STATS])
+    if token.dtype.kind != "i" or token.shape != (1,) or not 0 <= int(token[0]) < vocab_size:
+        raise _malformed("token renvoyé invalide")
+    if (stats.dtype.kind != "i" or stats.ndim != 2 or stats.shape[1] != HOP_STATS_COLS
+            or not 1 <= stats.shape[0] <= max_hops or (stats < 0).any()):
+        raise _malformed("HOP_STATS invalide")
+    return int(token[0]), stats
 
 
 class StageWorker:
@@ -862,7 +884,7 @@ class _Connection:
         assert self.down is not None and self.down_credit is not None
         self.down_credit.acquire(self.w.timeout_s)
         with self.lock:
-            self.ops[f.operation_id] = _OpStat(f.session_id, compute_ns, time.perf_counter(), len(data))
+            self.ops[f.operation_id] = _OpStat(f.session_id, f.sequence_id, compute_ns, time.perf_counter(), len(data))
         self.down.send_raw(data)
 
     def _reply(self, f: Frame, s: _StageSession, logits: torch.Tensor, fwd_ns: int) -> None:
@@ -930,18 +952,12 @@ class _Connection:
             op = self.ops.pop(f.operation_id, None)
         if op is None or op.session_id != f.session_id:
             raise _malformed("réponse pour une opération inconnue de cette session")
-        tm = _tensor_map(f)
-        if set(tm) != {SAMPLED_TOKEN, HOP_STATS}:
-            raise _malformed("réponse aval invalide")
-        stats = tensor_to_numpy(tm[HOP_STATS])
-        if stats.dtype.kind != "i" or stats.ndim != 2 or stats.shape[1] != HOP_STATS_COLS \
-                or not 1 <= stats.shape[0] < MAX_HOPS:
-            raise _malformed("HOP_STATS invalide")
+        _, stats = decode_token_reply(f, op.sequence, self.w.cfg.vocab_size, MAX_HOPS - 1)
         rtt = int((time.perf_counter() - op.sent_at) * 1e9)
         row = torch.tensor([[op.compute_ns, rtt, op.bytes_out]], dtype=torch.int64)
         merged = torch.cat([torch.from_numpy(stats), row])
         return Frame(MessageType.ACTIVATION, f.session_id, f.operation_id, f.sequence_id, f.index, f.phase,
-                     (tm[SAMPLED_TOKEN], tensor_from_array(HOP_STATS, merged)))
+                     (_tensor_map(f)[SAMPLED_TOKEN], tensor_from_array(HOP_STATS, merged)))
 
 
 # ---------------------------------------------------------------------------
