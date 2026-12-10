@@ -8,8 +8,9 @@ import json
 import pytest
 
 from p2pinfer.devmodel import dev_manifest
-from p2pinfer.errors import AdmissionError, ErrorCode
-from p2pinfer.launch_plan import build_plan, launch_ranges, main, manifest_groups, parse_hosts
+from p2pinfer.errors import AdmissionError, ErrorCode, ManifestError
+from p2pinfer.launch_plan import (build_plan, launch_ranges, load_budgets, main, manifest_groups,
+                                  parse_hosts)
 from p2pinfer.memory import GIB, MAX_HOSTS, host_budget, kv_bytes
 from p2pinfer.model import ModelConfig
 
@@ -40,6 +41,8 @@ def synthetic(manifest, sizes, kv=0, buffers=0, tied=False):
         if p["role"] == "output_head" and not tied:
             p.pop("depends_on", None)
     m["memory"]["buffers_bytes"] = buffers
+    m["memory"]["weights_bytes"] = sum(p["size_bytes"] for p in m["partitions"])
+    m["memory"]["kv_bytes_per_token"] = sum(p["kv_bytes_per_token"] for p in m["partitions"])
     return m
 
 
@@ -48,17 +51,55 @@ def synthetic(manifest, sizes, kv=0, buffers=0, tied=False):
 
 def test_groups_follow_chain_order_and_tied_copy(manifest):
     groups, tied = manifest_groups(manifest)
-    assert [g.partition_id for g in groups][0] == "embedding"
-    assert [g.partition_id for g in groups][-1] == "output-head"
-    assert [g.layer_range for g in groups[1:-1]] == [(i, i + 1) for i in range(6)]
-    assert tied == groups[0].size_bytes > 0  # tête liée à l'embedding (depends_on)
+    # L'embedding est solidaire de la 1re couche et la tête de la dernière (règle du worker).
+    assert groups[0].partitions == ("embedding", "layer-0000") and groups[0].has_embedding
+    assert groups[-1].partitions == ("layer-0005", "output-head") and groups[-1].has_head
+    assert [g.layer_range for g in groups] == [(i, i + 1) for i in range(6)]
+    sizes = {p["partition_id"]: p["size_bytes"] for p in manifest["partitions"]}
+    assert groups[0].size_bytes == sizes["embedding"] + sizes["layer-0000"]
+    assert tied == sizes["embedding"] > 0  # tête liée à l'embedding (depends_on)
+
+
+def test_no_plan_leaves_a_host_without_layers(manifest):
+    """Régression : l'hôte de queue recevait la tête seule ([6, 6]) alors qu'une coupure
+    lançable existait (layer-0005 + tête)."""
+    plan = build_plan(manifest, hosts(1_652_429, 500_000), context=CTX, m2=True)
+    assert plan["feasible"] and plan["m2"]["valid"]
+    assert plan["slices"][-1]["partitions"] == ["layer-0005", "output-head"]
+    assert launch_ranges(plan) == [(0, 5), (5, 6)]
+
+
+def test_other_dependencies_are_refused(manifest):
+    m = copy.deepcopy(manifest)
+    m["partitions"][3]["depends_on"] = ["embedding"]  # une couche chargerait l'embedding sans le budgéter
+    with pytest.raises(ManifestError) as e:
+        build_plan(m, hosts(10**8), context=CTX)
+    assert e.value.code is ErrorCode.E_UNSUPPORTED
+
+
+@pytest.mark.parametrize("field,delta", [("kv_bytes_per_token", -1), ("weights_bytes", 1)])
+def test_manifest_totals_must_match_partitions(manifest, field, delta):
+    m = copy.deepcopy(manifest)
+    m["memory"][field] += delta
+    with pytest.raises(ManifestError) as e:
+        build_plan(m, hosts(10**8), context=CTX)
+    assert e.value.code is ErrorCode.E_MALFORMED
+
+
+def test_kv_outside_layers_is_refused(manifest):
+    m = copy.deepcopy(manifest)
+    m["partitions"][0]["kv_bytes_per_token"] = 8
+    m["memory"]["kv_bytes_per_token"] += 8
+    with pytest.raises(ManifestError) as e:
+        build_plan(m, hosts(10**8), context=CTX)
+    assert e.value.code is ErrorCode.E_MALFORMED
 
 
 def test_feasible_plan_covers_every_partition_within_budget(manifest):
     plan = build_plan(manifest, hosts(1_000_000, 1_000_000), context=CTX, m2=True)
     assert plan["feasible"] and plan["m2"]["valid"], plan
     flat = [pid for s in plan["slices"] for pid in s["partitions"]]
-    assert flat == [p.partition_id for p in manifest_groups(manifest)[0]]
+    assert flat == [pid for g in manifest_groups(manifest)[0] for pid in g.partitions]
     assert [s["layer_range"] for s in plan["slices"]] == [[0, 3], [3, 6]]
     assert plan["slices"][0]["has_embedding"] and plan["slices"][-1]["has_head"]
     for s in plan["slices"]:
@@ -127,6 +168,9 @@ def test_plan_is_deterministic_and_json_serialisable(manifest):
     ({"context": CTX, "concurrency": 0}, ErrorCode.E_LIMIT),
     ({"context": CTX, "margin": "0.05"}, ErrorCode.E_LIMIT),  # marge < 10 %
     ({"context": CTX, "margin": "abc"}, ErrorCode.E_MALFORMED),
+    ({"context": CTX, "margin": "1/5"}, ErrorCode.E_MALFORMED),    # décimal simple seulement
+    ({"context": CTX, "margin": "1e-1"}, ErrorCode.E_MALFORMED),
+    ({"context": CTX, "margin": "1e-999999999"}, ErrorCode.E_MALFORMED),  # pas de 10**exposant
 ])
 def test_plan_parameters_are_bounded(manifest, kw, code):
     with pytest.raises(AdmissionError) as e:
@@ -164,6 +208,8 @@ def test_budget_from_agent_inventory():
     ({"hosts": [{"id": "a", "vram_total_bytes": 1}, {"id": "a", "vram_total_bytes": 1}]}, ErrorCode.E_MALFORMED),
     ({"hosts": [{"id": "", "vram_total_bytes": 1}]}, ErrorCode.E_MALFORMED),
     ({"hosts": [{"id": "a\n", "vram_total_bytes": 1}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "\u2603", "vram_total_bytes": 1}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a b", "vram_total_bytes": 1}]}, ErrorCode.E_MALFORMED),
     ({"hosts": [{"id": "a"}]}, ErrorCode.E_MALFORMED),
     ({"hosts": [{"id": "a", "vram_total_bytes": True}]}, ErrorCode.E_MALFORMED),
     ({"hosts": [{"id": "a", "vram_total_bytes": 1.5}]}, ErrorCode.E_MALFORMED),
@@ -179,6 +225,15 @@ def test_budget_from_agent_inventory():
                                                      "vram_total_bytes": None}])}]}, ErrorCode.E_NO_CAPACITY),
     ({"hosts": [{"id": "a", "inventory": inventory([]), "gpu_index": 0}]}, ErrorCode.E_MALFORMED),
     ({"hosts": [{"id": "a", "inventory": inventory([]), "gpu_index": "0"}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a", "inventory": {"schema_version": 1, "gpu": "garbage"}}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a", "inventory": {"schema_version": 1, "gpu": {"status": "ok"}}}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a", "inventory": inventory([], status="weird")}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a", "inventory": inventory([{"index": 0.0, "status": "detected",
+                                                     "vram_total_bytes": 8}])}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a", "inventory": inventory([
+        {"index": 0, "status": "detected", "vram_total_bytes": 8},
+        {"index": 0, "status": "detected", "vram_total_bytes": 1}])}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a", "inventory": inventory(["x"])}]}, ErrorCode.E_MALFORMED),
 ])
 def test_untrusted_budget_file_is_refused(doc, code):
     with pytest.raises(AdmissionError) as e:
@@ -189,15 +244,23 @@ def test_untrusted_budget_file_is_refused(doc, code):
 # --------------------------------------------------------------------------- lancement
 
 
-def test_launch_refuses_a_host_without_layers(manifest):
-    """Le plan exact peut isoler l'embedding sur un petit hôte : un worker ne sait pas le porter."""
-    m = synthetic(manifest, [GIB, 3 * GIB, 3 * GIB, 0])
-    plan = build_plan(m, hosts(GIB + GIB // 2, 7 * GIB), context=1)
-    assert plan["feasible"] and plan["slices"][0]["partitions"] == ["embedding"]
-    assert plan["slices"][0]["layer_range"] == [0, 0]
+def test_launch_ranges_defends_against_a_layerless_slice():
+    plan = {"feasible": True, "slices": [{"host_id": "a", "partitions": ["embedding"], "layer_range": [0, 0]}]}
     with pytest.raises(AdmissionError) as e:
         launch_ranges(plan)
     assert e.value.code is ErrorCode.E_UNSUPPORTED
+
+
+@pytest.mark.parametrize("raw", [
+    b'{"hosts":[{"id":"a","vram_total_bytes":1000,"vram_total_bytes":100000000000}]}',  # clé dupliquée
+    b'{"hosts":[{"id":"a","vram_total_bytes":NaN}]}',
+    b'{"hosts":' + b"[" * 100_000 + b"]" * 100_000 + b"}",                               # profondeur
+    b"\xff\xfe",
+])
+def test_budget_file_decoding_is_strict(raw):
+    with pytest.raises(AdmissionError) as e:
+        load_budgets(raw)
+    assert e.value.code is ErrorCode.E_MALFORMED
 
 
 # --------------------------------------------------------------------------- CLI
@@ -302,3 +365,48 @@ def test_cli_launch_refuses_other_seed(files, capsys):
     code, _, err = run(capsys, "--manifest", m, "--budgets", budgets(1_000_000, 1_000_000), "--dev-key",
                        "--context", CTX, "--launch", "--seed", SEED + 1)
     assert code == 2 and err["error"] == "E_MANIFEST_MISMATCH"
+
+
+@pytest.fixture()
+def no_launch(monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("aucun worker ne doit être lancé")
+    monkeypatch.setattr("p2pinfer.worker.launch_worker", boom)
+
+
+def test_cli_m2_invalid_plan_launches_nothing(files, capsys, no_launch):
+    m, budgets, _ = files
+    code, plan, err = run(capsys, "--manifest", m, "--budgets", budgets(10**8, 10**8), "--dev-key",
+                          "--context", CTX, "--m2", "--launch", "--seed", SEED)
+    assert code == 2 and plan is None and err["error"] == "E_NO_CAPACITY"
+
+
+def test_cli_infeasible_plan_launches_nothing(files, capsys, no_launch):
+    m, budgets, _ = files
+    code, _, err = run(capsys, "--manifest", m, "--budgets", budgets(300_000, 300_000), "--dev-key",
+                       "--context", CTX, "--launch", "--seed", SEED)
+    assert code == 2 and err["error"] == "E_NO_CAPACITY"
+
+
+@pytest.mark.parametrize("prompt,tokens,code", [("300", 4, "E_MALFORMED"), ("-1", 4, "E_MALFORMED"),
+                                                (",".join(["1"] * 125), 8, "E_LIMIT"), ("x", 4, "E_MALFORMED")])
+def test_cli_prompt_is_validated_before_launch(files, capsys, no_launch, prompt, tokens, code):
+    m, budgets, _ = files
+    rc, _, err = run(capsys, "--manifest", m, "--budgets", budgets(1_000_000, 1_000_000), "--dev-key",
+                     "--context", CTX, "--launch", "--seed", SEED, "--prompt", prompt, "--tokens", tokens)
+    assert rc == 2 and err["error"] == code
+
+
+def test_cli_output_write_failure_is_reported(files, capsys):
+    m, budgets, tmp = files
+    code, _, err = run(capsys, "--manifest", m, "--budgets", budgets(1_000_000, 1_000_000), "--dev-key",
+                       "--context", CTX, "--output", tmp / "absent" / "plan.json")
+    assert code == 2 and err["error"] == "E_INTERNAL"
+
+
+def test_cli_output_is_ascii_safe(files, capsys):
+    """Les messages (accents) et identifiants sortent en JSON ASCII : pas d'échec sur cp1252."""
+    m, _, tmp = files
+    code = main(["--manifest", m, "--budgets", str(tmp / "absent.json"), "--dev-key"])
+    _, err = capsys.readouterr()
+    assert code == 2 and err.isascii() and json.loads(err)["error"] == "E_MALFORMED"

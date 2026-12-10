@@ -12,24 +12,30 @@ sur une chaîne d'hôtes ordonnée, hôte par hôte (CDC v9 §1.6, §10.1). Il s
 
 | Clé | Obligatoire | Sens |
 | --- | --- | --- |
-| `id` | oui | identifiant unique, 1 à 64 caractères imprimables |
+| `id` | oui | identifiant unique, 1 à 64 caractères parmi `A-Z a-z 0-9 . _ : -` |
 | `vram_total_bytes` | l'un des deux | VRAM totale de l'appareil |
 | `inventory` + `gpu_index` (défaut 0) | l'un des deux | sortie JSON de l'agent hôte (`agent/`, schéma 1) ; un GPU non détecté ou de VRAM inconnue est refusé (`E_NO_CAPACITY`) |
 | `quota_bytes` | non | plafond donné par le propriétaire |
 | `committed_bytes` | non | engagements non déjà retranchés de la VRAM |
 | `overhead_bytes` | non | frais fixes propres à l'hôte (moteur, fragmentation) |
 
-Toute clé inconnue est refusée. Budget local : `host_budget(vram, quota, committed)`.
+Le JSON est décodé strictement (clés dupliquées, `NaN`, imbrication excessive refusés) et toute clé
+inconnue est refusée. Un inventaire mal formé (index non entier ou dupliqué, statut inconnu) est
+`E_MALFORMED`. Budget local : `host_budget(vram, quota, committed)`.
 
 ## Calcul
 
-- Groupes indivisibles : les partitions du manifeste (embedding, couches triées par `layer_range`, tête).
-  Une coupure tombe donc toujours sur une frontière de partition.
+- Groupes indivisibles : les partitions de couches, triées par `layer_range`. L'embedding est solidaire
+  de la première et la tête de la dernière, comme dans le worker (embedding ⇔ `start == 0`, tête ⇔
+  `end == L`) : une coupure tombe toujours sur une frontière de partition et aucun hôte ne reste sans couche.
+- Le manifeste doit être cohérent : somme des `size_bytes` = `memory.weights_bytes`, somme des
+  `kv_bytes_per_token` = `memory.kv_bytes_per_token`, KV uniquement sur les couches (`E_MALFORMED` sinon).
 - Poids d'un groupe : `size_bytes + kv_bytes_per_token × --context × --concurrency`.
 - Frais fixes de chaque hôte utilisé : `memory.buffers_bytes` du manifeste + `overhead_bytes`.
 - Poids liés : si la tête dépend de l'embedding (`depends_on`), sa copie est imputée au dernier hôte
-  quand il ne porte pas l'embedding (`tied_copy`).
-- Marge relative `--margin` ≥ 1/10 par hôte, arrondie à l'octet supérieur. `memory.margin_bytes` n'est
+  quand il ne porte pas l'embedding (`tied_copy`). Toute autre dépendance est refusée (`E_UNSUPPORTED`) :
+  elle chargerait une partition sur un hôte qui ne la budgète pas.
+- Marge relative `--margin`, décimal simple de 0.1 à 1 (pas d'exposant ni de fraction), par hôte, arrondie à l'octet supérieur. `memory.margin_bytes` n'est
   pas ajouté en plus, pour ne pas compter deux marges.
 - `--m2` : aucun hôte seul ne doit pouvoir porter le modèle et le plan doit utiliser au moins deux hôtes.
 
@@ -40,8 +46,9 @@ une tranche par hôte utilisé (`partitions`, `layer_range`, `has_embedding`, `h
 `subtotal_bytes`, `margin_bytes`, `total_bytes`, `budget_bytes`) et les motifs d'un refus.
 
 Codes de sortie : 0 plan faisable (et M2 valide avec `--m2`) ; 1 plan infaisable, verdict M2 invalide
-ou sortie différente de la référence ; 2 entrée refusée, avec `{"error": "E_*", "message": ...}` sur
-la sortie d'erreur.
+ou sortie différente de la référence ; 2 entrée refusée ou écriture impossible, avec
+`{"error": "E_*", "message": ...}` sur la sortie d'erreur. La console reçoit du JSON en ASCII échappé ;
+`--output` écrit de l'UTF-8.
 
 ## `--launch` (loopback, modèle de développement)
 
@@ -50,9 +57,8 @@ génération monolithique. Limites actuelles :
 
 - seul le modèle de développement à graine (`--seed`) est accepté, et le manifeste doit être le sien
   (`E_MANIFEST_MISMATCH` sinon). Charger des partitions réelles dans le worker est un travail distinct ;
-- un hôte sans couche (embedding ou tête seuls) est refusé (`E_UNSUPPORTED`) : un worker de référence
-  porte l'embedding si et seulement si `start == 0`, la tête si et seulement si `end == L` ;
-- un plan infaisable ne lance aucun worker.
+- le prompt (vocabulaire, contexte) est vérifié avant le lancement du premier worker ;
+- un plan infaisable, ou invalide au sens M2 avec `--m2`, ne lance aucun worker.
 
 ## Exemple
 
