@@ -28,8 +28,9 @@ inconnue est refusée. Un inventaire mal formé (index non entier ou dupliqué, 
 - Groupes indivisibles : les partitions de couches, triées par `layer_range`. L'embedding est solidaire
   de la première et la tête de la dernière, comme dans le worker (embedding ⇔ `start == 0`, tête ⇔
   `end == L`) : une coupure tombe toujours sur une frontière de partition et aucun hôte ne reste sans couche.
-- Le manifeste doit être cohérent : somme des `size_bytes` = `memory.weights_bytes`, somme des
-  `kv_bytes_per_token` = `memory.kv_bytes_per_token`, KV uniquement sur les couches (`E_MALFORMED` sinon).
+- Les poids sont les `size_bytes` des partitions (octets hachés et vérifiés au chargement). Le KV des
+  partitions de couches doit totaliser `memory.kv_bytes_per_token`, sans KV hors couches : sinon le
+  planificateur refuse (`E_UNSUPPORTED`) plutôt que de deviner la répartition.
 - Poids d'un groupe : `size_bytes + kv_bytes_per_token × --context × --concurrency`.
 - Frais fixes de chaque hôte utilisé : `memory.buffers_bytes` du manifeste + `overhead_bytes`.
 - Poids liés : si la tête dépend de l'embedding (`depends_on`), sa copie est imputée au dernier hôte

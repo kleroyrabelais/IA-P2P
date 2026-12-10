@@ -113,7 +113,9 @@ def _vram_from_inventory(host_id: str, inv: object, gpu_index: object) -> int:
             found = dev
     if found is None:
         raise _malformed(f"{where} : GPU {gpu_index} absent")
-    if found.get("status") != "detected" or found.get("vram_total_bytes") is None:
+    if found.get("status") not in ("detected", "unavailable"):
+        raise _malformed(f"{where} : statut du GPU {gpu_index} inconnu")
+    if found["status"] != "detected" or found.get("vram_total_bytes") is None:
         raise AdmissionError(ErrorCode.E_NO_CAPACITY, f"hôte {host_id!r} : VRAM du GPU {gpu_index} inconnue")
     return _u64(f"hôte {host_id!r} : vram_total_bytes", found["vram_total_bytes"])
 
@@ -183,18 +185,23 @@ class Group:
     kv_bytes_per_token: int
 
 
-def _check_totals(manifest: Mapping[str, Any]) -> None:
-    """Les totaux de ``memory`` et les partitions doivent concorder : aucun KV ni poids oublié."""
-    parts, mem = manifest["partitions"], manifest["memory"]
-    if sum(p["size_bytes"] for p in parts) != mem["weights_bytes"]:
-        raise ManifestError(ErrorCode.E_MALFORMED,
-                            "manifeste : somme des size_bytes différente de memory.weights_bytes")
-    if sum(p["kv_bytes_per_token"] for p in parts) != mem["kv_bytes_per_token"]:
-        raise ManifestError(ErrorCode.E_MALFORMED,
-                            "manifeste : somme des kv_bytes_per_token différente de memory.kv_bytes_per_token")
+def _check_kv(manifest: Mapping[str, Any]) -> None:
+    """Le KV attribué aux partitions doit couvrir le total déclaré : le plan ne devine aucun KV.
+
+    Les poids sont pris dans ``size_bytes`` de chaque partition (octets hachés et vérifiés au
+    chargement) : ``memory.weights_bytes`` n'est pas comparé, le schéma ne l'exige pas (voir
+    ``conformance/manifests/valid_minimal.json``). Ce sont des refus du planificateur, pas des
+    règles de validité du manifeste.
+    """
+    parts = manifest["partitions"]
     for p in parts:
         if p["role"] != "layers" and p["kv_bytes_per_token"] != 0:
-            raise ManifestError(ErrorCode.E_MALFORMED, f"partition {p['partition_id']!r} : KV hors couches")
+            raise ManifestError(ErrorCode.E_UNSUPPORTED,
+                                f"partition {p['partition_id']!r} : KV hors couches, non planifiable")
+    if sum(p["kv_bytes_per_token"] for p in parts) != manifest["memory"]["kv_bytes_per_token"]:
+        raise ManifestError(ErrorCode.E_UNSUPPORTED,
+                            "KV par partition différent de memory.kv_bytes_per_token : "
+                            "répartition du KV inconnue, aucun plan")
 
 
 def manifest_groups(manifest: Mapping[str, Any]) -> tuple[list[Group], int]:
@@ -205,7 +212,7 @@ def manifest_groups(manifest: Mapping[str, Any]) -> tuple[list[Group], int]:
     tête -> embedding (poids liés) est imputée ; toute autre dépendance chargerait une partition
     sur un hôte qui ne la budgète pas : elle est refusée (``E_UNSUPPORTED``).
     """
-    _check_totals(manifest)
+    _check_kv(manifest)
     parts = manifest["partitions"]
     emb = [p for p in parts if p["role"] == "embedding"]
     head = [p for p in parts if p["role"] == "output_head"]
@@ -392,7 +399,10 @@ def load_budgets(data: bytes) -> list[HostSpec]:
     try:
         doc = load_manifest(data, MAX_BUDGETS_BYTES)
     except ManifestError as e:
-        raise AdmissionError(e.code, f"fichier de budgets : {e}") from None
+        raise AdmissionError(e.code, "fichier de budgets : JSON invalide (syntaxe, clé dupliquée, "
+                             "nombre non fini, imbrication) ou trop volumineux") from None
+    if not isinstance(doc, dict):
+        raise _malformed('le fichier de budgets doit être un objet {"hosts": [...]}')
     return parse_hosts(doc)
 
 

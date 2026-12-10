@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+from pathlib import Path
 
 import pytest
 
@@ -11,10 +12,12 @@ from p2pinfer.devmodel import dev_manifest
 from p2pinfer.errors import AdmissionError, ErrorCode, ManifestError
 from p2pinfer.launch_plan import (build_plan, launch_ranges, load_budgets, main, manifest_groups,
                                   parse_hosts)
+from p2pinfer.manifest import validate_manifest
 from p2pinfer.memory import GIB, MAX_HOSTS, host_budget, kv_bytes
 from p2pinfer.model import ModelConfig
 
 SEED = 7
+CONFORMANCE = Path(__file__).resolve().parents[1] / "conformance" / "manifests"
 CTX = 128
 BIG = 8 * GIB  # VRAM totale : le budget effectif est fixé par le quota
 
@@ -77,13 +80,12 @@ def test_other_dependencies_are_refused(manifest):
     assert e.value.code is ErrorCode.E_UNSUPPORTED
 
 
-@pytest.mark.parametrize("field,delta", [("kv_bytes_per_token", -1), ("weights_bytes", 1)])
-def test_manifest_totals_must_match_partitions(manifest, field, delta):
+def test_kv_total_must_match_partitions(manifest):
     m = copy.deepcopy(manifest)
-    m["memory"][field] += delta
+    m["memory"]["kv_bytes_per_token"] += 1
     with pytest.raises(ManifestError) as e:
         build_plan(m, hosts(10**8), context=CTX)
-    assert e.value.code is ErrorCode.E_MALFORMED
+    assert e.value.code is ErrorCode.E_UNSUPPORTED
 
 
 def test_kv_outside_layers_is_refused(manifest):
@@ -92,7 +94,18 @@ def test_kv_outside_layers_is_refused(manifest):
     m["memory"]["kv_bytes_per_token"] += 8
     with pytest.raises(ManifestError) as e:
         build_plan(m, hosts(10**8), context=CTX)
-    assert e.value.code is ErrorCode.E_MALFORMED
+    assert e.value.code is ErrorCode.E_UNSUPPORTED
+
+
+@pytest.mark.parametrize("name", ["valid_minimal", "valid_full"])
+def test_normative_valid_manifests_are_planned(name):
+    """Les vecteurs « ok » de conformance/ restent planifiables (aucune règle de validité ajoutée)."""
+    m = json.loads((CONFORMANCE / f"{name}.json").read_text(encoding="utf-8"))
+    validate_manifest(m)
+    plan = build_plan(m, hosts(10**8, 10**8), context=16)
+    assert plan["feasible"]
+    assert [pid for sl in plan["slices"] for pid in sl["partitions"]] == [p["partition_id"] for p in m["partitions"]]
+    assert plan["slices"][0]["layer_range"][0] == 0 and plan["slices"][-1]["layer_range"][1] == 4
 
 
 def test_feasible_plan_covers_every_partition_within_budget(manifest):
@@ -234,6 +247,8 @@ def test_budget_from_agent_inventory():
         {"index": 0, "status": "detected", "vram_total_bytes": 8},
         {"index": 0, "status": "detected", "vram_total_bytes": 1}])}]}, ErrorCode.E_MALFORMED),
     ({"hosts": [{"id": "a", "inventory": inventory(["x"])}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a", "inventory": inventory([{"index": 0, "status": [1]}])}]}, ErrorCode.E_MALFORMED),
+    ({"hosts": [{"id": "a", "inventory": inventory([{"index": 0, "status": "bogus"}])}]}, ErrorCode.E_MALFORMED),
 ])
 def test_untrusted_budget_file_is_refused(doc, code):
     with pytest.raises(AdmissionError) as e:
@@ -256,6 +271,7 @@ def test_launch_ranges_defends_against_a_layerless_slice():
     b'{"hosts":[{"id":"a","vram_total_bytes":NaN}]}',
     b'{"hosts":' + b"[" * 100_000 + b"]" * 100_000 + b"}",                               # profondeur
     b"\xff\xfe",
+    b"[1]",
 ])
 def test_budget_file_decoding_is_strict(raw):
     with pytest.raises(AdmissionError) as e:
