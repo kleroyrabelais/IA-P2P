@@ -614,7 +614,8 @@ class _Connection:
         self.ops: dict[int, _OpStat] = {}
         self.cancelled_ops = OperationDeduper()
         self.lock = threading.Lock()
-        self.q: "queue.Queue[tuple[str, Any]]" = queue.Queue()
+        # Une fenêtre complète d'activations et une ouverture/annulation par session.
+        self.q: "queue.Queue[tuple[str, Any]]" = queue.Queue(w.credit + 2 * MAX_SESSIONS_PER_LINK)
         self.closing = False
 
     # -- cycle de vie ------------------------------------------------------------------------
@@ -624,19 +625,23 @@ class _Connection:
         try:
             handshake_responder(self.up, self.w.hello, self._open_downstream)
         except P2PError:
+            if self.down is not None:
+                self.down.close()
             self.up.close(linger=1.0)
             return
         self.up.settimeout(None)
         compute = threading.Thread(target=self._compute_loop, daemon=True)
         compute.start()
+        downstream = None
         if self.down is not None:
-            threading.Thread(target=self._downstream_loop, daemon=True).start()
+            downstream = threading.Thread(target=self._downstream_loop, daemon=True)
+            downstream.start()
         try:
             self._reader_loop()
+        except P2PError as exc:
+            self.up.send_error(exc)
         finally:
-            self.q.put(("stop", None))
-            compute.join(timeout=self.w.timeout_s)
-            self._shutdown()
+            self._shutdown(compute, downstream)
 
     def _open_downstream(self) -> None:
         if self.w.next_hop is None:
@@ -652,7 +657,7 @@ class _Connection:
         self.down = link
         self.down_credit = BlockingCredit(neg.send_credit)
 
-    def _shutdown(self) -> None:
+    def _shutdown(self, compute, downstream) -> None:
         self.closing = True
         if self.down_credit is not None:
             self.down_credit.kill()
@@ -660,12 +665,32 @@ class _Connection:
             if link is not None:
                 link.close()
         with self.lock:
+            active = list(self.sessions.values())
+        for s in active:
+            try:
+                self.w.engine.cancel(s.key)
+            except P2PError:
+                pass  # session déjà libérée par le calcul
+        try:
+            self.q.put_nowait(("stop", None))
+        except queue.Full:
+            pass  # le consommateur verra closing à son prochain retrait
+        compute.join()
+        if downstream is not None:
+            downstream.join()
+        with self.lock:
             sessions = list(self.sessions.values())
             self.sessions.clear()
         for s in sessions:
             self._release(s)
 
     # -- lecture amont -----------------------------------------------------------------------
+
+    def _enqueue(self, kind: str, frame: Frame) -> None:
+        try:
+            self.q.put_nowait((kind, frame))
+        except queue.Full:
+            raise ProtocolError(ErrorCode.E_BACKPRESSURE, "file du lien saturée") from None
 
     def _charge(self, hdr: FrameHeader) -> None:
         try:
@@ -682,7 +707,7 @@ class _Connection:
                 self.up.send(Frame(MessageType.CREDIT, control=Credit(1)))
             except P2PError:
                 pass
-        self.q.put(("cancel", Frame(MessageType.CANCEL, session_id=h.session_id, operation_id=h.operation_id)))
+        self._enqueue("cancel", Frame(MessageType.CANCEL, session_id=h.session_id, operation_id=h.operation_id))
 
     def _reader_loop(self) -> None:
         while not self.closing:
@@ -702,9 +727,9 @@ class _Connection:
                     self.up.send_error(ProtocolError(ErrorCode.E_BACKPRESSURE, "fenêtre de crédits dépassée"),
                                        f.operation_id)
                     continue
-                self.q.put(("act", f))
+                self._enqueue("act", f)
             elif mt is MessageType.SESSION_OPEN:
-                self.q.put(("open", f))
+                self._enqueue("open", f)
             elif mt is MessageType.CANCEL:
                 sid = f.session_id
                 with self.lock:
@@ -715,7 +740,7 @@ class _Connection:
                         self.w.engine.cancel(s.key)  # interrompt un forward en cours
                     except P2PError:
                         pass
-                self.q.put(("cancel", f))
+                self._enqueue("cancel", f)
             elif mt is MessageType.HEARTBEAT:
                 continue
             else:
@@ -727,7 +752,7 @@ class _Connection:
     def _compute_loop(self) -> None:
         while True:
             kind, f = self.q.get()
-            if kind == "stop":
+            if self.closing or kind == "stop":
                 return
             if kind == "cancel":
                 self._do_cancel(f)
