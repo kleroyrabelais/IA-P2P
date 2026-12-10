@@ -67,7 +67,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-033 | H | WP3 | Vérifier les réponses de Decode et Prefill contre l’opération attendue au relais et au client, avant confirmation du token. Tester les désaccords de phase, séquence et tenseurs | §7.5, §8.7 | FAIT (ChatGPT) — Relais et client utilisent decode_token_reply. Contrôle du nombre d’étages avant confirmation ; sept scénarios vérifient le préfixe conservé. |
 | T-034 | M | WP0 | E1 sur M1 réel : trois contextes, 30 séries, médiane, p95 et dispersion avec versions et empreintes | §16.1, E1 | EN COURS (Opus 5.5) |
 | T-035 | M | WP0 | E4 : mesurer par position les octets du tenseur principal, des annexes et de la trame sur M1 en Prefill et Decode | §2.7, E4 | EN COURS (Opus 5.5) |
-| T-036 | H | WP5 | Relier le plan T-031 aux baux par hôte ; prouver la restitution du budget après refus aval, perte de l’ACK ou abandon du coordinateur | §20.2 | À FAIRE — Après T-031 |
+| T-036 | H | WP5 | Relier le plan T-031 aux baux par hôte ; prouver la restitution du budget après refus aval, perte de l’ACK ou abandon du coordinateur | §20.2 | EN COURS (ChatGPT) |
 | T-037 | H | WP2 | Intégrer le chargement des partitions M1 vérifiées au worker ; reproduire E2 sur les mêmes poids, formes et dtype que T-024 | §6.2, §9.7 | À FAIRE — Après choix du modèle et du backend de recette |
 | T-038 | H | WP6 | Authentifier la route entre deux agents LAN avant envoi du prompt ; tester identité révoquée et refus d’un pair hors profil | §12.2, §12.4 | À FAIRE — Banc de deux hôtes requis pour recette |
 | T-039 | M | WP0 | E3 LAN : mesurer TTFT, ITL et octets par saut, comparer aux prédictions à configuration identique | §3.2, E3 | À FAIRE — Après T-037 et T-038 |
