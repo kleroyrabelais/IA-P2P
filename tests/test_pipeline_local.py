@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import socket
 import threading
+from dataclasses import replace
 
 import pytest
 import torch
@@ -20,6 +21,7 @@ from p2pinfer.protocol import (
 )
 from p2pinfer.sampling import SamplingParams
 from p2pinfer.worker import (
+    PROMPT_HISTORY,
     SAMPLED_TOKEN, TOKEN_IDS, Link, StageWorker, handshake_initiator, launch_worker, local_fingerprint, make_hello,
     numeric_class, session_open_from_params,
 )
@@ -349,6 +351,28 @@ def test_duplicate_operation_id_is_not_reapplied(pipeline):
 def _first_error(link):
     frames = _collect(link, lambda fr: any(x.message_type is MessageType.ERROR for x in fr))
     return [x for x in frames if x.message_type is MessageType.ERROR][0].control
+
+
+@pytest.mark.parametrize("fault", ["seed", "token_index", "draw_index", "missing", "short", "different"])
+def test_worker_checks_sampling_before_forward(pipeline, fault):
+    params = SamplingParams(seed=42, presence_penalty=1)
+    link, _ = _raw_link(pipeline[0].port)
+    try:
+        _open(link, 1, params=params)
+        frame = _prefill_frame(2, params=params)
+        ids = PROMPT[:-1] if fault == "short" else list(PROMPT)
+        if fault == "different":
+            ids[0] += 1
+        if fault != "missing":
+            history = tensor_from_array(PROMPT_HISTORY, torch.tensor(ids))
+            frame = replace(frame, tensors=frame.tensors + (history,))
+        if fault in ("seed", "token_index", "draw_index"):
+            frame = replace(frame, sampling=replace(frame.sampling, **{fault: 1}))
+        link.send(frame)
+        err = _first_error(link)
+        assert err.code is ErrorCode.E_MALFORMED and err.ref_operation_id == 2
+    finally:
+        link.close()
 
 
 def test_worker_rejects_invalid_session_params(pipeline):

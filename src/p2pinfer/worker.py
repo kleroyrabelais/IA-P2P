@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
 
+import numpy as np
 import torch
 
 from p2pinfer.devmodel import check_architecture, dev_fingerprint, dev_manifest, dev_trusted_keys
@@ -815,14 +816,28 @@ class _Connection:
         self._check_tensors(f, tm)
         if f.sequence_id != s.next_seq:
             raise ProtocolError(ErrorCode.E_INVALID_STATE, f"sequence_id {f.sequence_id} != {s.next_seq}")
+        if f.sampling.token_index != s.next_seq or f.sampling.draw_index != 0:
+            raise _malformed("compteur de tirage incompatible avec la position de génération")
+        if f.sampling.seed != s.params.seed:
+            raise _malformed("graine différente de celle de SESSION_OPEN")
+        if f.token_mask is not None and f.token_mask.n_bits != self.w.cfg.vocab_size:
+            raise _malformed("token_mask : taille différente du vocabulaire")
         if s.next_seq == 0:
             if f.phase is not Phase.PREFILL or f.index != 0:
                 raise ProtocolError(ErrorCode.E_INVALID_STATE, "PREFILL à la position 0 attendu au pas 0")
+            if penalties_active(s.params) and PROMPT_HISTORY not in tm:
+                raise _malformed("historique du prompt requis par les pénalités")
             if PROMPT_HISTORY in tm:
                 h = tensor_to_numpy(tm[PROMPT_HISTORY])
-                if h.dtype.kind != "i" or h.ndim != 1 or h.min() < 0 or h.max() >= self.w.cfg.vocab_size:
+                main = tm[TOKEN_IDS if self.w.spec.has_embedding else RESIDUAL]
+                if (h.dtype.kind != "i" or h.ndim != 1 or not main.dims
+                        or h.size != main.dims[0] or h.size > s.max_context
+                        or h.min() < 0 or h.max() >= self.w.cfg.vocab_size):
                     raise _malformed("PROMPT_HISTORY invalide")
-                s.history = [int(x) for x in h]
+                if self.w.spec.has_embedding and not np.array_equal(h, tensor_to_numpy(main)):
+                    raise _malformed("historique différent des identifiants du prompt")
+                if self.w.is_last and penalties_active(s.params):
+                    s.history = h.tolist()
         elif f.phase is not Phase.DECODE:
             raise ProtocolError(ErrorCode.E_INVALID_STATE, "DECODE attendu après le pas 0")
         main = TOKEN_IDS if self.w.spec.has_embedding else RESIDUAL
@@ -852,21 +867,16 @@ class _Connection:
 
     def _reply(self, f: Frame, s: _StageSession, logits: torch.Tensor, fwd_ns: int) -> None:
         st: SamplingState = f.sampling
-        if st.draw_index != 0:
-            raise _malformed("draw_index doit valoir 0 (option A)")
-        if st.seed != s.params.seed:
-            raise _malformed("graine différente de celle de SESSION_OPEN")
         p = s.params
         params = SamplingParams(p.temperature, p.top_k, p.top_p, p.min_p, p.repetition_penalty,
                                 p.presence_penalty, p.frequency_penalty, p.logit_bias, st.seed)
         if f.token_mask is not None:
-            if f.token_mask.n_bits != self.w.cfg.vocab_size:
-                raise _malformed("token_mask : taille différente du vocabulaire")
             params.allowed_mask = f.token_mask.bits
         t0 = time.perf_counter_ns()
         hist = s.history if penalties_active(params) else ()
         tok = sample_option_a(logits, params, f.session_id, st.token_index, hist)
-        s.history.append(tok)
+        if penalties_active(params):
+            s.history.append(tok)
         compute_ns = fwd_ns + time.perf_counter_ns() - t0
         stats = torch.tensor([[compute_ns, 0, 0]], dtype=torch.int64)
         self.up.send(Frame(MessageType.ACTIVATION, f.session_id, f.operation_id, f.sequence_id,
