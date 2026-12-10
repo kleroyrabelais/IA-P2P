@@ -50,12 +50,14 @@ from typing import Any, Callable, Mapping, Optional, Sequence
 import numpy as np
 import torch
 
+from p2pinfer.admission import Lease, ResourceBudget
 from p2pinfer.devmodel import check_architecture, dev_fingerprint, dev_manifest, dev_trusted_keys
 from p2pinfer.devmodel import verify_partition_weights
 from p2pinfer.engine import BATCH_POLICY, ENGINE_NAME, ENGINE_VERSION, Phase as EnginePhase
 from p2pinfer.engine import TorchReferenceEngine
 from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
 from p2pinfer.manifest import load_manifest, verify_manifest
+from p2pinfer.memory import kv_bytes, kv_bytes_per_token
 from p2pinfer.model import ModelConfig, PartitionSpec, init_state_dict
 from p2pinfer.protocol import (
     DEFAULT_LIMITS, HEADER_SIZE, NONE_ONLY, PROTOCOL_VERSION, Compression, Credit, DType, ErrorMessage,
@@ -455,6 +457,10 @@ class _StageSession:
     max_context: int
     next_seq: int = 0
     history: list[int] = field(default_factory=list)
+    lease: Optional[Lease] = None
+    open_op: Optional[int] = None
+    deadline: Optional[threading.Timer] = None
+    last_activity: float = 0.0
 
 
 @dataclass
@@ -508,6 +514,7 @@ class StageWorker:
                  revoked_ids: Sequence[str] = (),
                  budget_factory: Optional[Callable[[], SessionBudget]] = None,
                  kv_budget_bytes: Optional[int] = DEFAULT_KV_BUDGET_BYTES,
+                 plan_context: Optional[int] = None, plan_concurrency: int = 1,
                  max_connections: int = MAX_CONNECTIONS) -> None:
         cfg.validate()
         spec = PartitionSpec(start, end, has_embedding=start == 0, has_head=end == cfg.n_layers)
@@ -543,6 +550,17 @@ class StageWorker:
         torch.use_deterministic_algorithms(True)
         self.engine = TorchReferenceEngine(kv_budget_bytes)  # plafond KV global (E_NO_CAPACITY)
         self.engine.load_partition(cfg, spec, verified)
+        self.plan_context = plan_context
+        self.plan_budget = None
+        self.admission_lock = threading.Lock()
+        if plan_context is not None:
+            if not 1 <= plan_context <= cfg.max_context or not 0 < timeout_s <= 3600:
+                raise _malformed("contexte du plan ou durée de préparation invalide")
+            per_token = kv_bytes_per_token(end - start, cfg.n_kv_heads, cfg.head_dim,
+                                           torch.empty((), dtype=cfg.torch_dtype).element_size())
+            self.slot_bytes = kv_bytes(per_token, plan_context)
+            self.plan_budget = ResourceBudget(kv_bytes(per_token, plan_context, plan_concurrency),
+                                              zeroizer=self._release_planned_kv)
         del verified
         self.numeric_class = numeric_class(cfg, threads)
         if self.engine.numerical_class() != self.numeric_class:
@@ -555,6 +573,29 @@ class StageWorker:
     @property
     def is_last(self) -> bool:
         return self.spec.has_head
+
+    def _release_planned_kv(self, lease: Lease) -> None:
+        try:
+            self.engine.kv_release(lease.session_id)
+        except P2PError as exc:
+            if exc.code is not ErrorCode.E_INVALID_STATE:
+                raise  # une allocation refusée peut n'avoir créé aucune page
+
+    def reserve_session(self, session: _StageSession) -> None:
+        if self.plan_budget is None:
+            self.engine.kv_reserve(session.key, session.max_context)
+            return
+        if session.max_context > self.plan_context:
+            raise ProtocolError(ErrorCode.E_NO_CAPACITY, "contexte supérieur au plan admis")
+        # Sérialise réservation et allocation face à la purge des baux échus.
+        with self.admission_lock:
+            lease = self.plan_budget.reserve(session.key, self.slot_bytes, self.timeout_s, time.monotonic())
+            try:
+                self.engine.kv_reserve(session.key, session.max_context)
+            except BaseException:
+                self.plan_budget.release(lease.lease_id)
+                raise
+            session.lease = lease
 
     def bind(self, host: str = LOOPBACK, port: int = 0) -> tuple[str, int]:
         check_loopback(host)
@@ -686,7 +727,7 @@ class _Connection:
 
     # -- lecture amont -----------------------------------------------------------------------
 
-    def _enqueue(self, kind: str, frame: Frame) -> None:
+    def _enqueue(self, kind: str, frame: Any) -> None:
         try:
             self.q.put_nowait((kind, frame))
         except queue.Full:
@@ -754,6 +795,18 @@ class _Connection:
             kind, f = self.q.get()
             if self.closing or kind == "stop":
                 return
+            if kind == "idle":
+                frame, session = f
+                with self.lock:
+                    if self.sessions.get(frame.session_id) is not session:
+                        continue
+                    remaining = session.last_activity + self.w.timeout_s - time.monotonic()
+                    if remaining > 0:
+                        self._schedule_idle(frame, session, remaining)
+                        continue
+                self._do_cancel(frame)
+                self.up.send_error(ProtocolError(ErrorCode.E_CANCELLED, "session inactive"), frame.operation_id)
+                continue
             if kind == "cancel":
                 self._do_cancel(f)
                 continue
@@ -764,7 +817,8 @@ class _Connection:
                     self._process(f)
             except P2PError as e:
                 if e.code is not ErrorCode.E_CANCELLED:
-                    self._fail_session(f.session_id)
+                    if kind != "open":
+                        self._fail_session(f.session_id)
                     self.up.send_error(e, f.operation_id)
             finally:
                 if kind == "act":
@@ -778,6 +832,13 @@ class _Connection:
             pass
 
     def _release(self, s: _StageSession) -> None:
+        if s.deadline is not None:
+            s.deadline.cancel()
+        if s.lease is not None:
+            with self.w.admission_lock:
+                if s.lease.active:
+                    self.w.plan_budget.release(s.lease.lease_id)
+            return
         try:
             self.w.engine.kv_release(s.key)
         except P2PError:
@@ -830,13 +891,68 @@ class _Connection:
         # de confidentialité (§12.4) est donc tenu ; l'énumération est validée au décodage.
         params = params_from_session_open(c, self.w.cfg.vocab_size)
         s = _StageSession(f"c{self.cid}-{sid.hex()}", params, c.max_context)
-        self.w.engine.kv_reserve(s.key, c.max_context)  # vérifie la capacité avant d'allouer
+        self.w.reserve_session(s)
         with self.lock:
             self.sessions[sid] = s
-        if self.down is not None:
-            self.down.send(f)
-        else:
-            self.up.send(Frame(MessageType.SESSION_ACK, sid, f.operation_id, control=SessionAck(c.max_context)))
+            if s.lease is not None:
+                s.open_op = f.operation_id
+                if self.down is not None:
+                    delay = max(0, s.lease.expires_at - time.monotonic())
+                    s.deadline = threading.Timer(delay, self._open_timeout, args=(sid, s))
+                    s.deadline.daemon = True
+                    s.deadline.start()
+        try:
+            if self.down is not None:
+                self.down.send(f)
+            else:
+                ack = Frame(MessageType.SESSION_ACK, sid, f.operation_id, control=SessionAck(c.max_context))
+                self._confirm_open(ack)
+                self.up.send(ack)
+        except P2PError:
+            self._fail_session(sid)
+            raise
+
+    def _open_timeout(self, sid, session):
+        with self.lock:
+            if self.sessions.get(sid) is not session or session.open_op is None:
+                return
+            self.closing = True
+        self.up.close()  # réveille le lecteur et déclenche la compensation sur toute la chaîne
+
+    def _confirm_open(self, ack):
+        if self.w.plan_budget is None:
+            return
+        with self.lock:
+            s = self.sessions.get(ack.session_id)
+            if (self.closing or s is None or s.open_op != ack.operation_id
+                    or s.max_context != ack.control.max_context):
+                raise _malformed("SESSION_ACK différent de la réservation")
+            with self.w.admission_lock:
+                self.w.plan_budget.confirm(s.lease.lease_id, time.monotonic())
+            s.open_op = None
+            if s.deadline is not None:
+                s.deadline.cancel()
+            s.last_activity = time.monotonic()
+            cancel = Frame(MessageType.CANCEL, ack.session_id, ack.operation_id)
+            self._schedule_idle(cancel, s, self.w.timeout_s)
+
+    def _schedule_idle(self, cancel, session, delay):
+        session.deadline = threading.Timer(delay, self._idle_timeout, args=(cancel, session))
+        session.deadline.daemon = True
+        session.deadline.start()
+
+    def _idle_timeout(self, cancel, session):
+        with self.lock:
+            if self.closing or self.sessions.get(cancel.session_id) is not session:
+                return
+            remaining = session.last_activity + self.w.timeout_s - time.monotonic()
+            if remaining > 0:
+                self._schedule_idle(cancel, session, remaining)
+                return
+        try:
+            self._enqueue("idle", (cancel, session))
+        except P2PError:
+            self.up.close()  # la file saturée sera nettoyée par _shutdown
 
     def _check_tensors(self, f: Frame, tm: dict[int, Any]) -> None:
         main = TOKEN_IDS if self.w.spec.has_embedding else RESIDUAL
@@ -853,6 +969,8 @@ class _Connection:
         with self.lock:
             cancelled = sid in self.cancelling
             s = self.sessions.get(sid)
+            if s is not None and s.lease is not None:
+                s.last_activity = time.monotonic()
         if cancelled:
             return  # session en cours d'annulation : trame abandonnée
         if not self.dedup.register(f.operation_id):
@@ -954,9 +1072,13 @@ class _Connection:
                     with self.lock:
                         self.ops.pop(ref_op, None)
                         cancelled = ref_op in self.cancelled_ops
+                        refused = next((sid for sid, s in self.sessions.items() if s.open_op == ref_op), None)
+                    if refused is not None:
+                        self._fail_session(refused)
                     if not cancelled:
                         self.up.send(f)
                 elif mt is MessageType.SESSION_ACK:
+                    self._confirm_open(f)
                     self.up.send(f)
                 elif mt is MessageType.ACTIVATION:
                     reply = self._relay_reply(f)
@@ -1081,6 +1203,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--port", type=int, default=0)
     ap.add_argument("--credit", type=int, default=DEFAULT_CREDIT)
     ap.add_argument("--threads", type=int, default=1)
+    ap.add_argument("--plan-context", type=int)
+    ap.add_argument("--plan-concurrency", type=int, default=1)
     ap.add_argument("--manifest", default=None, help="manifeste signé (JSON) ; défaut : manifeste de dev")
     ap.add_argument("--trusted-keys", default=None, help="JSON {key_id: clé publique Ed25519 hex}")
     ap.add_argument("--no-stdin-watch", action="store_true")
@@ -1102,7 +1226,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         manifest = load_manifest(Path(a.manifest).read_bytes()) if a.manifest else None
         keys = _load_trusted_keys(Path(a.trusted_keys)) if a.trusted_keys else None
         w = StageWorker(cfg, a.seed, a.start, a.end, next_hop=nxt, credit=a.credit, threads=a.threads,
-                        manifest=manifest, trusted_keys=keys)
+                        manifest=manifest, trusted_keys=keys, plan_context=a.plan_context,
+                        plan_concurrency=a.plan_concurrency)
         host, port = w.bind(a.host, a.port)
     except P2PError as e:
         emit({"event": "error", "code": e.code.value, "message": str(e)[:_ERR_MSG_MAX]})

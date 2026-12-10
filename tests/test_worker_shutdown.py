@@ -26,7 +26,7 @@ def test_shutdown_waits_for_inflight_allocation_and_discards_queue():
     conn.down_credit = BlockingCredit(1)
     conn.down_credit.acquire(1)
     started = threading.Event()
-    late_session = Mock(key="late-allocation")
+    late_session = Mock(key="late-allocation", lease=None, deadline=None)
     handled = []
 
     def open_session(frame):

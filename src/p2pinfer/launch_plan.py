@@ -337,15 +337,17 @@ def run_loopback(plan: Mapping[str, Any], manifest: Mapping[str, Any], seed: int
     # Valider l'entrée avant d'allouer des processus (AGENTS.md §4).
     if not all(0 <= t < cfg.vocab_size for t in prompt):
         raise AdmissionError(ErrorCode.E_MALFORMED, "--prompt : id hors vocabulaire")
-    if len(prompt) + tokens - 1 > cfg.max_context:
-        raise AdmissionError(ErrorCode.E_LIMIT, "--prompt + --tokens au-delà du contexte du modèle")
+    if len(prompt) + tokens - 1 > min(cfg.max_context, plan["context"]):
+        raise AdmissionError(ErrorCode.E_LIMIT, "--prompt + --tokens au-delà du contexte du plan")
     params = SamplingParams(temperature=0.0, seed=1)
     sid = bytes(range(16))
     workers: list = []
     try:
         nxt = None
         for start, end in reversed(ranges):
-            w = launch_worker(seed, start, end, n_layers=cfg.n_layers, next_hop=nxt)
+            w = launch_worker(seed, start, end, n_layers=cfg.n_layers, next_hop=nxt,
+                              extra_args=("--plan-context", str(plan["context"]),
+                                          "--plan-concurrency", str(plan["concurrency"])))
             workers.append(w)
             nxt = (w.host, w.port)
         with PipelineClient(PipelineConfig.for_local_model(cfg, seed, workers[-1].port)) as client:

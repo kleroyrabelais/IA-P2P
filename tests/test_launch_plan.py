@@ -397,6 +397,14 @@ def test_cli_m2_invalid_plan_launches_nothing(files, capsys, no_launch):
     assert code == 2 and plan is None and err["error"] == "E_NO_CAPACITY"
 
 
+def test_launch_refuses_generation_above_planned_context(files, capsys, no_launch):
+    manifest, budgets, _ = files
+    rc, _, err = run(capsys, "--manifest", manifest, "--budgets", budgets(100_000_000),
+                     "--dev-key", "--context", 5, "--launch", "--seed", SEED,
+                     "--prompt", "1,2,3,4,5", "--tokens", 2)
+    assert rc == 2 and err["error"] == "E_LIMIT"
+
+
 def test_cli_infeasible_plan_launches_nothing(files, capsys, no_launch):
     m, budgets, _ = files
     code, _, err = run(capsys, "--manifest", m, "--budgets", budgets(300_000, 300_000), "--dev-key",

@@ -66,3 +66,9 @@ génération monolithique. Limites actuelles :
 ```bash
 launch-plan --manifest m.json --budgets hosts.json --trusted-key editeur=<hex> --context 4096 --m2
 ```
+
+## Admission du plan pendant une génération loopback
+
+Chaque étage lancé avec `--launch` applique le contexte et la concurrence du plan à toutes ses connexions. Les poids, buffers et marges sont comptés dans la tranche de placement. Le worker réserve une place de KV au contexte maximal du plan pour chaque session, avant le forward. Le dernier étage confirme sa réservation locale à l’ouverture. Chaque étage amont attend l’ACK de l’aval et vérifie l’opération et le contexte avant de confirmer la sienne.
+
+Un refus aval rend la place réservée en amont. Une rupture de lien interrompt le calcul et libère les sessions. Une ouverture sans ACK expire après le délai du worker (30 s par défaut). Une session confirmée puis inactive expire elle aussi. Le worker efface les pages avant de rendre leur budget disponible. Les hôtes de ce banc sont des processus CPU distincts sur la même machine ; leurs budgets sont ceux de la simulation de placement.

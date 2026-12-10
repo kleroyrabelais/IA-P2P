@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import socket
 import threading
+import time
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 
 import pytest
@@ -353,6 +355,98 @@ def _first_error(link):
     return [x for x in frames if x.message_type is MessageType.ERROR][0].control
 
 
+@contextmanager
+def planned_chain(*, tail_context=16, timeout=5.0, tail_timeout=None):
+    threads = torch.get_num_threads()
+    deterministic = torch.are_deterministic_algorithms_enabled()
+    try:
+        with ExitStack() as stack:
+            tail = StageWorker(CFG, SEED, CUT, CFG.n_layers, plan_context=tail_context,
+                               timeout_s=timeout if tail_timeout is None else tail_timeout)
+            address = tail.bind()
+            stack.callback(tail.close)
+            threading.Thread(target=tail.serve_forever, daemon=True).start()
+            head = StageWorker(CFG, SEED, 0, CUT, next_hop=address, plan_context=16, timeout_s=timeout)
+            port = head.bind()[1]
+            stack.callback(head.close)
+            threading.Thread(target=head.serve_forever, daemon=True).start()
+            yield head, tail, port
+    finally:
+        torch.set_num_threads(threads)
+        torch.use_deterministic_algorithms(deterministic)
+
+
+def assert_budget_recovered(*nodes):
+    deadline = time.monotonic() + 5
+    while any(node.plan_budget.used() for node in nodes) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    for node in nodes:
+        assert node.plan_budget.available() == node.plan_budget.capacity
+        assert node.engine.health()["sessions"] == 0
+
+
+def test_plan_slot_is_shared_across_links_and_returns_after_disconnect():
+    with planned_chain() as (head, tail, port), ExitStack() as stack:
+        first, _ = _raw_link(port)
+        stack.callback(first.close)
+        other, _ = _raw_link(port)
+        stack.callback(other.close)
+        _open(first, 1)
+        for node in (head, tail):
+            assert node.plan_budget.available() == 0
+        other.send(_open_frame(1))
+        assert _first_error(other).code is ErrorCode.E_NO_CAPACITY
+        first.close()  # le coordinateur abandonne sans CANCEL
+        assert_budget_recovered(head, tail)
+        _open(other, 2)
+
+
+def test_planned_downstream_refusal_rolls_back_without_client_cancel():
+    with planned_chain(tail_context=5) as (head, tail, port), ExitStack() as stack:
+        link, _ = _raw_link(port)
+        stack.callback(link.close)
+        link.send(_open_frame(1))
+        assert _first_error(link).code is ErrorCode.E_NO_CAPACITY
+        assert_budget_recovered(head, tail)
+        _open(link, 2, n=1)
+
+
+def test_lost_open_ack_expires_plan_even_with_upstream_heartbeats(monkeypatch):
+    sent = threading.Event()
+    original = Link.send
+
+    def drop_ack(link, frame):
+        if frame.message_type is MessageType.SESSION_ACK:
+            sent.set()
+            return 0
+        return original(link, frame)
+
+    monkeypatch.setattr(Link, "send", drop_ack)
+    with planned_chain(timeout=0.5, tail_timeout=10) as (head, tail, port), ExitStack() as stack:
+        link, _ = _raw_link(port)
+        stack.callback(link.close)
+        link.send(_open_frame(1))
+        assert sent.wait(3)
+        deadline = time.monotonic() + 3
+        while head.plan_budget.used() and time.monotonic() < deadline:
+            try:
+                link.send(Frame(MessageType.HEARTBEAT))
+            except P2PError:
+                break
+            time.sleep(0.05)
+        assert_budget_recovered(head, tail)
+
+
+def test_confirmed_idle_plan_releases_slots_with_link_still_open():
+    with planned_chain(timeout=0.5) as (head, tail, port), ExitStack() as stack:
+        link, _ = _raw_link(port)
+        stack.callback(link.close)
+        _open(link, 1)
+        err = _first_error(link)
+        assert err.code is ErrorCode.E_CANCELLED
+        assert_budget_recovered(head, tail)
+
+
 @pytest.mark.parametrize("fault", ["seed", "token_index", "draw_index", "missing", "short", "different"])
 def test_worker_checks_sampling_before_forward(pipeline, fault):
     params = SamplingParams(seed=42, presence_penalty=1)
@@ -464,6 +558,10 @@ def test_session_open_twice_is_invalid_state(pipeline):
         _open(link, 1)
         link.send(_open_frame(2))
         assert _first_error(link).code is ErrorCode.E_INVALID_STATE
+        link.send(_prefill_frame(3))
+        frames = _collect(link, lambda items: any(x.message_type in (MessageType.ERROR, MessageType.ACTIVATION)
+                                                  for x in items))
+        assert frames[-1].message_type is MessageType.ACTIVATION
     finally:
         link.close()
 
