@@ -216,6 +216,10 @@ class QwenM1Engine:
     def numerical_class(self):
         return numerical_class()
 
+    def replay_identity(self):
+        from p2pinfer.journal import ReplayIdentity
+        return ReplayIdentity(self.cfg, self.spec, FINGERPRINT, self.numerical_class())
+
     def kv_reserve(self, session_id, max_context):
         if not isinstance(session_id, str) or not 1 <= len(session_id) <= 128:
             raise EngineError(ErrorCode.E_MALFORMED, "identifiant de session invalide")

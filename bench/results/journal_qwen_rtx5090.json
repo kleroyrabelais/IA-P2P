@@ -1,0 +1,23 @@
+{
+  "model": "Qwen2.5-7B-Instruct",
+  "profile_sha256": "2fe6eca9ba6c74ac7769a36251087598b97a4a9a50f8e08ee4b95a6399a24a4e",
+  "numeric_class": "qwen-m1-1/cuda-13.4/sm120/bfloat16/torch-2.15.0+cu134/hf-4.57.6/eager/det-1/tf32-0/batch1-fixed",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "partition": [
+    14,
+    28
+  ],
+  "scope": "local replay, resident weights, fresh KV session",
+  "prefill_tokens": 16,
+  "confirmed_position": 23,
+  "replayed_entries": 8,
+  "pending_entries_excluded": 1,
+  "continuation_steps": 1,
+  "logits_compared": 3649536,
+  "bit_exact": true,
+  "journal_budget_bytes": 1048576,
+  "journal_used_bytes": 173346,
+  "replay_s": 0.14386880000029123,
+  "journal_zeroed": true,
+  "kv_released": true
+}

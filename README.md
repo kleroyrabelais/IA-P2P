@@ -12,6 +12,8 @@ Transformer** entre plusieurs ordinateurs d'un réseau privé (pipeline parallel
 
 **Phase 1 en cours.** Qwen2.5-7B BF16 fonctionne sur deux workers TCP loopback de la RTX 5090 : poids vérifiés, logits identiques au monolithe et KV libéré après déconnexion ([T-037](bench/results/e2_worker_qwen_rtx5090.json)). Le planificateur vérifie les plages de couches et le budget de chaque hôte. Le prochain jalon est une requête M1 de bout en bout sur deux machines LAN authentifiées, puis une exécution M2 qui démontre le bénéfice mémoire.
 
+Le journal de frontière et son rejeu local sur M1 sont également validés bit à bit ; la reprise réseau automatique reste à intégrer ([T-049](docs/journal-frontiere.md)).
+
 [Plan des phases 0 à 6](docs/plan-des-phases.md) · [Tableau des tâches](docs/TASKS.md)
 
 ## Démarrer

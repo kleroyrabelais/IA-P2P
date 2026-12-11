@@ -526,6 +526,12 @@ class TorchReferenceEngine(EngineAdapter):
         dt = self.partition.config.dtype if self.partition else "none"
         return f"{ENGINE_NAME}-{ENGINE_VERSION}/cpu/{dt}/{BATCH_POLICY}"
 
+    def replay_identity(self):
+        """Lie le rejeu aux poids exacts, à la plage et à la classe numérique."""
+        from p2pinfer.journal import ReplayIdentity
+        p = self._require()
+        return ReplayIdentity(p.config, p.spec, p.weights_sha256, self.numerical_class())
+
     def numerical_class(self) -> str:
         dt = self.partition.config.dtype if self.partition else "none"
         det = int(torch.are_deterministic_algorithms_enabled())
