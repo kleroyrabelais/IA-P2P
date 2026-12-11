@@ -77,9 +77,9 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-043 | H | WP7 | E7 : reprendre depuis le journal sur remplaçant chaud ou froid, mesurer transfert et rejeu, vérifier le prochain index confirmé | §10.5, §11.3 | À FAIRE — Après pipeline M1 et journal de frontière |
 | T-044 | M | WP8 | Étendre la recette HTTP de T-030 au M1 du LAN ; vérifier authentification, annulation et libération des deux étages | §14.2, §16.5 | À FAIRE — Après T-037 et T-038 |
 | T-045 | H | WP3 | Borner la file de travail du lien et arrêter proprement un étage déconnecté pendant un forward ou une attente de crédit ; libérer les sessions après arrêt du calcul | §7.5, §11.3 | FAIT (ChatGPT) — File bornée, réveil sur perte du lien et libération du KV après arrêt des fils. Tests de saturation et de fermeture pendant une réservation. |
-| T-046 | M | WP4 | Recette des quotas CPU, RAM et VRAM et de l’arrêt local sur l’agent ; publier les résultats par OS | §5.5, §16.5 | À FAIRE |
+| T-046 | M | WP4 | Recette des quotas CPU, RAM et VRAM et de l’arrêt local sur l’agent ; publier les résultats par OS | §5.5, §16.5 | EN COURS (Opus 5.5) |
 | T-047 | H | WP6 | Établir des chemins directs et relayés entre deux NAT et mesurer le débit sous charge | Phase 2, §7 | À FAIRE — après T-038 et accès aux deux réseaux |
-| T-048 | M | WP5 | Valider les estimations de mise en service sur cache froid, disque et appareil, avec tailles et débits enregistrés | §6.5 | À FAIRE |
+| T-048 | M | WP5 | Valider les estimations de mise en service sur cache froid, disque et appareil, avec tailles et débits enregistrés | §6.5 | EN COURS (Opus 5.5) |
 | T-049 | H | WP7 | Construire le journal de frontière borné par session et son rejeu sur une partition M1, avec effacement à la fermeture | Phase 4, §10.5 | À FAIRE — après T-037 |
 | T-050 | M | WP8 | Client desktop du réseau privé : afficher le plan, les pairs autorisés et l’état de génération, tester l’arrêt local | Phase 5, §14 | À FAIRE — après recette API LAN T-044 |
 | T-051 | M | WP9 | Publier la matrice des permissions, durées de conservation et résultats d’isolation sur les OS pris en charge | §12, §16.2 | À FAIRE — après intégration du worker isolé |
