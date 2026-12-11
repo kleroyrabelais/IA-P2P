@@ -1,4 +1,4 @@
-"""Partitionneur de poids Llama HF locaux pour le moteur torch-ref (§6.2)."""
+"""Partitionneur signé de poids HF locaux : Llama torch-ref ou Qwen M1 (§6.2)."""
 
 import argparse
 import hashlib
@@ -18,7 +18,7 @@ from .engine import ENGINE_NAME, ENGINE_VERSION
 from .errors import ErrorCode, ManifestError, P2PError
 from .manifest import (DEFAULT_CHUNK_SIZE, MAX_MANIFEST_BYTES, load_manifest, merkle_root,
                        sign_manifest, verify_manifest)
-from .model import ModelConfig, PartitionSpec, full_tensor_shapes, partition_tensor_shapes
+from .model import ModelConfig, PartitionSpec, partition_tensor_shapes
 
 METADATA = {"publisher", "model_id", "model_revision", "license", "tokenizer", "issued_at",
             "expires_at", "buffers_bytes"}
@@ -42,6 +42,9 @@ def refuse(message):
 
 
 def model_config(raw, dtype):
+    if raw.get("model_type") == "qwen2":
+        from .qwen_signed import config_from_hf
+        return config_from_hf(raw, dtype)
     if (raw.get("model_type") != "llama" or raw.get("architectures", ["LlamaForCausalLM"]) != ["LlamaForCausalLM"]
             or raw.keys() - CONFIG_FIELDS):
         refuse("architecture ou option HF hors liste blanche")
@@ -75,10 +78,29 @@ def layout(cfg, span):
     yield "embedding", "embedding", None, ["embed_tokens.weight"]
     for start in range(0, cfg.n_layers, span):
         end = min(start + span, cfg.n_layers)
-        names = partition_tensor_shapes(cfg, PartitionSpec(start, end))
+        names = tensor_shapes(cfg, PartitionSpec(start, end))
         yield f"block-{start:04d}-{end:04d}", "layers", [start, end], sorted(names)
     head = ["norm.weight"] if cfg.tie_embeddings else ["lm_head.weight", "norm.weight"]
     yield "output-head", "output_head", None, head
+
+
+def tensor_shapes(cfg, spec):
+    shapes = partition_tensor_shapes(cfg, spec)
+    if cfg.architecture == "qwen2.5-7b-instruct-t024":
+        for i in range(spec.start, spec.end):
+            for name, width in (("q", cfg.d_model), ("k", cfg.n_kv_heads * cfg.head_dim),
+                                ("v", cfg.n_kv_heads * cfg.head_dim)):
+                shapes[f"layers.{i}.attn.{name}_proj.bias"] = (width,)
+    return shapes
+
+
+def runtime(cfg):
+    if cfg.architecture == "qwen2.5-7b-instruct-t024":
+        return [{"engine": "qwen-m1", "version_range": "==1", "backend": "cuda",
+                 "numerical_class": "qwen-m1-1-cuda-bfloat16", "native_boundary_dtype": "bf16"}]
+    return [{"engine": ENGINE_NAME, "version_range": "==" + ENGINE_VERSION,
+             "backend": "cpu", "numerical_class": numerical_class_slug(cfg),
+             "native_boundary_dtype": "f32" if cfg.dtype == "float32" else "bf16"}]
 
 
 def sha(data):
@@ -151,7 +173,7 @@ def partition(source, output, release, key, key_id, span, limit):
         if native not in ("F32", "BF16"):
             refuse("torch-ref exige des poids homogènes F32 ou BF16")
         cfg = model_config(raw, {"F32": "float32", "BF16": "bfloat16"}[native])
-        shapes = full_tensor_shapes(cfg)
+        shapes = tensor_shapes(cfg, PartitionSpec(0, cfg.n_layers, True, True))
         if set(sources) != {hf_name(n) for n in shapes}:
             raise ManifestError(ErrorCode.E_MANIFEST_MISMATCH, "tenseurs manquants ou inattendus")
         for name, shape in shapes.items():
@@ -164,11 +186,9 @@ def partition(source, output, release, key, key_id, span, limit):
             staging.mkdir()
             parts, tensors = write_partitions(staging, cfg, sources, shapes, span, limit)
             weights = sum(math.prod(s) for s in shapes.values()) * (4 if native == "F32" else 2)
-            tag = native.lower()
             unsigned = {**release, "manifest_schema_version": 1, "architecture": expected_architecture(cfg),
                         "storage": {"container_format": "safetensors"}, "partitions": parts, "tensors": tensors,
-                        "runtime_compatibility": [{"engine": ENGINE_NAME, "version_range": "==" + ENGINE_VERSION,
-                            "backend": "cpu", "numerical_class": numerical_class_slug(cfg), "native_boundary_dtype": tag}],
+                        "runtime_compatibility": runtime(cfg),
                         "activation_compression": {"outlier_channels": []},
                         "memory": {"weights_bytes": weights, "kv_bytes_per_token": sum(p["kv_bytes_per_token"] for p in parts),
                                    "buffers_bytes": buffers, "margin_bytes": (weights + buffers + 9) // 10}}

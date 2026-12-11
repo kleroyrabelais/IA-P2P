@@ -12,6 +12,8 @@ across several computers on a private network (pipeline parallelism). Specificat
 
 **Phase 1 in progress.** Qwen2.5-7B BF16 runs on two TCP loopback workers on the RTX 5090: verified weights, bit-identical logits and KV released after disconnect ([T-037](bench/results/e2_worker_qwen_rtx5090.json)). The placement planner checks contiguous layer ranges against each host’s memory budget. The next milestone is an end-to-end M1 request on two authenticated LAN hosts, followed by an M2 run demonstrating the memory benefit.
 
+The signed M1 partition path is implemented and verified on CPU: 30 partitions and 339 tensors match the source weights exactly. Its CUDA generation recipe is still pending ([T-053, French](docs/adr/0015-manifestes-signes-m1.md)).
+
 The boundary journal and local M1 replay also pass bit-exact checks; automatic network recovery remains to be integrated ([T-049, French](docs/journal-frontiere.md)).
 
 [Phase 0–6 roadmap (French)](docs/plan-des-phases.md) · [Task board](docs/TASKS.md)

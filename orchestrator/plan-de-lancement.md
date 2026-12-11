@@ -51,13 +51,13 @@ ou sortie différente de la référence ; 2 entrée refusée ou écriture imposs
 `{"error": "E_*", "message": ...}` sur la sortie d'erreur. La console reçoit du JSON en ASCII échappé ;
 `--output` écrit de l'UTF-8.
 
-## `--launch` (loopback, modèle de développement)
+## `--launch` (loopback)
 
 Lance un worker par tranche sur 127.0.0.1, génère `--tokens` tokens en glouton et compare à la
 génération monolithique. Limites actuelles :
 
-- seul le modèle de développement à graine (`--seed`) est accepté, et le manifeste doit être le sien
-  (`E_MANIFEST_MISMATCH` sinon). Charger des partitions réelles dans le worker est un travail distinct ;
+- le modèle de développement utilise `--seed` et exige son manifeste exact ;
+- le profil Qwen M1 signé utilise `--qwen-partitions DOSSIER`, sans `--seed`. Le manifeste et les clés publiques sont vérifiés puis transmis aux workers. Un monolithe est exécuté avant la chaîne planifiée pour comparer les tokens greedy. La publication réelle est vérifiée sur CPU ; cette recette CUDA reste à exécuter ([T-053](../docs/adr/0015-manifestes-signes-m1.md)) ;
 - le prompt (vocabulaire, contexte) est vérifié avant le lancement du premier worker ;
 - un plan infaisable, ou invalide au sens M2 avec `--m2`, ne lance aucun worker.
 
@@ -72,3 +72,9 @@ launch-plan --manifest m.json --budgets hosts.json --trusted-key editeur=<hex> -
 Chaque étage lancé avec `--launch` applique le contexte et la concurrence du plan à toutes ses connexions. Les poids, buffers et marges sont comptés dans la tranche de placement. Le worker réserve une place de KV au contexte maximal du plan pour chaque session, avant le forward. Le dernier étage confirme sa réservation locale à l’ouverture. Chaque étage amont attend l’ACK de l’aval et vérifie l’opération et le contexte avant de confirmer la sienne.
 
 Un refus aval rend la place réservée en amont. Une rupture de lien interrompt le calcul et libère les sessions. Une ouverture sans ACK expire après le délai du worker (30 s par défaut). Une session confirmée puis inactive expire elle aussi. Le worker efface les pages avant de rendre leur budget disponible. Les hôtes de ce banc sont des processus CPU distincts sur la même machine ; leurs budgets sont ceux de la simulation de placement.
+
+Exemple de lancement M1 signé (CUDA, loopback) :
+
+```powershell
+launch-plan --manifest models/qwen-m1-signed/manifest.json --budgets hosts.json --trusted-key local-t053=<cle-publique-hex> --context 24 --launch --qwen-partitions models/qwen-m1-signed --prompt 1,2,3,4 --tokens 8
+```
