@@ -168,3 +168,72 @@ def test_cold_copy_holds_every_shard_and_config():
     assert files[:4] == shards and "config.json" in files
     with pytest.raises(ValueError):
         cold_copy_files(["autre.safetensors"], shards)
+
+
+def _comp(spawn, imp, cuda, verify, load, warm, n=3):
+    mk = lambda m: {"n": n, "median": m, "min": m, "max": m, "iqr": 0.0}  # noqa: E731
+    return {"spawn_s": mk(spawn), "import_s": mk(imp), "cuda_init_s": mk(cuda), "verify_s": mk(verify),
+            "load_s": mk(load), "warmup_s": mk(warm)}
+
+
+def test_component_errors_expose_compensation():
+    from bench.t048_time_to_ready import component_errors
+
+    est = {"download_s": 0.0, "verify_s": 0.0, "disk_to_device_s": 4.0, "init_s": 6.0, "warmup_s": 0.3,
+           "total_s": 10.3}
+    c = component_errors(est, _comp(0.1, 4.7, 0.2, 0.0, 5.0, 0.3))
+    assert "verify" not in c  # absente des deux côtés
+    assert c["init"]["error_s"] == pytest.approx(1.0) and c["init"]["verdict"] == "conforme"
+    assert c["load"]["rel_error"] == pytest.approx(-0.2)
+    assert c["compensation"]["opposite_signs"] is True
+    assert c["compensation"]["net_error_s"] == pytest.approx(0.0, abs=1e-9)
+    assert c["compensation"]["sum_abs_error_s"] == pytest.approx(2.0)
+
+
+def test_loader_band_and_rerate_are_consistent():
+    from bench.t048_time_to_ready import extremes_verdict, loader_rate_band, rerate_estimate
+
+    nb = 10 * 10 ** 9
+    est = {"download_s": 0.0, "verify_s": 0.0, "init_s": 5.0, "warmup_s": 0.0,
+           "disk_to_device_s": nb / 2e9 + nb / 20e9}
+    est["total_s"] = 5.0 + est["disk_to_device_s"]
+    band = loader_rate_band(est, 10.0, nb, 2e9)
+    # total = 5 + 0,5 + nb/r ∈ [7,5 ; 12,5] ⇔ r ∈ [nb/7 ; nb/2]
+    assert band["min_Bps"] == pytest.approx(nb / 7) and band["max_Bps"] == pytest.approx(nb / 2)
+    for r in (band["min_Bps"], band["max_Bps"]):
+        assert abs(rerate_estimate(est, nb, 2e9, r)["total_s"] - 10.0) == pytest.approx(2.5)
+    assert loader_rate_band(est, 4.0, nb, 2e9)["max_Bps"] is None  # aucune borne haute
+    tot3 = {"n": 3, "median": 10.0, "min": 9.0, "max": 14.0}
+    assert extremes_verdict(10.0, tot3) == {"min_within": True, "max_within": False, "runs_within_tolerance": 2}
+    assert "runs_within_tolerance" not in extremes_verdict(10.0, dict(tot3, n=10))
+
+
+def test_loader_rates_refuse_missing_or_bad_report():
+    from bench.t048_time_to_ready import loader_rates
+
+    ok = {"cpu_disk": {"cold": {"loader_Bps_median": 2e9}, "warm": {"loader_Bps_median": 6e9}}}
+    assert loader_rates(ok) == {"cold": 2e9, "warm": 6e9}
+    with pytest.raises(ValueError):
+        loader_rates({"cpu_disk": {"cold": {}}})
+    with pytest.raises(Exception):
+        loader_rates({"cpu_disk": {"cold": {"loader_Bps_median": -1.0}, "warm": {"loader_Bps_median": 6e9}}})
+
+
+def test_reanalysis_of_published_report_is_compact_and_token_free():
+    from pathlib import Path
+
+    from bench.t048_reanalyze import reanalyze
+
+    res = Path(__file__).resolve().parents[1] / "bench" / "results"
+    gpu = json.loads((res / "t048_ready_rtx5090_win11.json").read_text(encoding="utf-8"))
+    cpu = json.loads((res / "t048_ready_cpu_win11.json").read_text(encoding="utf-8"))
+    out = reanalyze(gpu, cpu, "cpu")
+    text = dump_compact(out)
+    assert len(text.encode()) < 50_000
+    low = text.lower()
+    assert "token" not in low and "prompt" not in low and "activation" not in low
+    cold = {(r["scenario"], r["range_key"]): r for r in out["scenarios"]}
+    # constat de la revue : à froid, B charge à −22 % (dans ±25 %) et l'init calibrée surestime de ~+21 %
+    assert cold[("froid_copie", "slo")]["load_component_B"]["verdict"] == "conforme"
+    assert cold[("tiede", "slo")]["load_component_B"]["verdict"] == "hors tolérance"
+    assert cold[("froid_copie", "slo")]["init"]["rel_error"] > 0.15

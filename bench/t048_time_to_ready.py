@@ -107,6 +107,76 @@ def verdict(estimated_s: float, measured_s: float, tol: float = TOLERANCE) -> di
             "verdict": "conforme" if within_tolerance(estimated_s, measured_s, tol) else "hors tolérance"}
 
 
+_COMPONENT_KEYS = {"init": "init_s", "verify": "verify_s", "load": "disk_to_device_s", "warmup": "warmup_s"}
+
+
+def measured_components(components: dict) -> dict[str, float]:
+    """Médianes mesurées par composante d'estimation.
+
+    ``init`` = somme des médianes spawn + imports + init CUDA (approximation de la médiane de la somme).
+    """
+    return {"init": components["spawn_s"]["median"] + components["import_s"]["median"]
+            + components["cuda_init_s"]["median"],
+            "verify": components["verify_s"]["median"], "load": components["load_s"]["median"],
+            "warmup": components["warmup_s"]["median"]}
+
+
+def component_errors(estimate: dict, components: dict) -> dict:
+    """Erreur de chaque composante (init, vérif., chargement, warm-up) d'une estimation figée.
+
+    Publie l'écart absolu ``error_s`` en plus du relatif : un total conforme peut venir d'erreurs
+    de signes opposés qui se compensent (revue T-048). Composante absente des deux côtés : omise.
+    """
+    meas = measured_components(components)
+    out: dict[str, Any] = {}
+    for comp, key in _COMPONENT_KEYS.items():
+        e, m = float(estimate[key]), meas[comp]
+        if m <= 0 and e == 0:
+            continue
+        v = verdict(e, m) if m > 0 else {"estimated_s": e, "measured_s": m, "verdict": "hors tolérance"}
+        v["error_s"] = e - m
+        out[comp] = v
+    errs = [v["error_s"] for v in out.values()]
+    out["compensation"] = {"sum_abs_error_s": sum(abs(x) for x in errs), "net_error_s": sum(errs),
+                           "opposite_signs": any(x > 0 for x in errs) and any(x < 0 for x in errs)}
+    return out
+
+
+def loader_rate_band(estimate: dict, measured_s: float, nbytes: int, loader_Bps: float,
+                     tol: float = TOLERANCE) -> dict:
+    """Plage de débits du chargeur (o/s) pour laquelle le total estimé reste dans ±``tol``.
+
+    ``estimate`` est une estimation B faite avec ``loader_Bps`` (modèle série) : seul le terme
+    ``octets / débit_chargeur`` varie, le reste (init, vérif., warm-up, H2D) est gardé.
+    """
+    lb = _positive_rate("loader_Bps", loader_Bps)
+    fixed = float(estimate["total_s"]) - nbytes / lb
+    lo_den, hi_den = (1 + tol) * measured_s - fixed, (1 - tol) * measured_s - fixed
+    return {"min_Bps": nbytes / lo_den if lo_den > 0 else None,
+            "max_Bps": nbytes / hi_den if hi_den > 0 else None,  # None : aucune borne haute
+            "used_Bps": lb}
+
+
+def rerate_estimate(estimate: dict, nbytes: int, old_Bps: float, new_Bps: float) -> dict:
+    """Même estimation série, avec un autre débit du chargeur (autre session par exemple)."""
+    d = dict(estimate)
+    d["disk_to_device_s"] = (float(estimate["disk_to_device_s"]) - nbytes / _positive_rate("old_Bps", old_Bps)
+                             + nbytes / _positive_rate("new_Bps", new_Bps))
+    d["total_s"] = sum(float(d[k]) for k in ("download_s", "verify_s", "disk_to_device_s", "init_s", "warmup_s"))
+    return d
+
+
+def extremes_verdict(estimated_s: float, total: dict) -> dict:
+    """Conformité aux extrêmes ; pour N ≤ 3, min/médiane/max sont tous les essais (compte exact)."""
+    ok = [within_tolerance(estimated_s, total[k]) for k in ("min", "median", "max")]
+    res: dict[str, Any] = {"min_within": ok[0], "max_within": ok[2]}
+    if total["n"] <= 3:
+        res["runs_within_tolerance"] = {1: int(ok[1]), 2: ok[0] + ok[2], 3: sum(ok)}[total["n"]]
+    elif ok[0] and ok[2]:
+        res["runs_within_tolerance"] = total["n"]  # tous les essais sont entre min et max
+    return res
+
+
 # --- en-têtes safetensors et plages de couches [start, end) -----------------------------------
 
 _LAYER_RE = re.compile(r"model\.layers\.(\d{1,4})\.")
@@ -821,9 +891,12 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
                "load_Bps_median": nb / comp["load_s"]["median"],
                "median": verdict(est.total_s, summary(tot)["median"]),
                "runs_within_tolerance": sum(within_tolerance(est.total_s, x) for x in tot),
-               "load_component": verdict(est.disk_to_device_s, comp["load_s"]["median"])}
+               "load_component": verdict(est.disk_to_device_s, comp["load_s"]["median"]),
+               "component_errors": component_errors(est.as_dict(), comp)}
         if est_b is not None:
             res["estimate_B"] = est_b.as_dict()
+            res["load_component_B"] = verdict(est_b.disk_to_device_s, comp["load_s"]["median"])
+            res["component_errors_B"] = component_errors(est_b.as_dict(), comp)
             res["median_B"] = verdict(est_b.total_s, summary(tot)["median"])
             res["runs_within_tolerance_B"] = sum(within_tolerance(est_b.total_s, x) for x in tot)
         res.update(extra or {})
@@ -834,6 +907,7 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
     for key, rng in ranges.items():
         runs = [trial(src, rng, False) for _ in range(a.calib_n)]
         calib[key] = {"init_s": summary([init_of(t) for t in runs])["median"],
+                      "init_spread_s": summary([init_of(t) for t in runs]),
                       "warmup_s": summary([t["warmup_s"] for t in runs])["median"], "n": a.calib_n}
     out["calibration"] = calib
 
@@ -928,6 +1002,18 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
     return out
 
 
+def loader_rates(report: dict) -> dict[str, float]:
+    """Débits médians du chargeur sans GPU (froid, tiède) d'un rapport T-048 ; refus explicite sinon."""
+    cpu = report.get("cpu_disk") if isinstance(report, dict) else None
+    try:
+        rates = {"cold": cpu["cold"]["loader_Bps_median"], "warm": cpu["warm"]["loader_Bps_median"]}
+    except (KeyError, TypeError):
+        raise ValueError("rapport sans débit du chargeur froid et tiède : estimation (B) impossible") from None
+    for k, v in rates.items():
+        _positive_rate(f"loader_{k}_Bps", v)
+    return rates
+
+
 def slo_check(scenarios: list[dict]) -> dict:
     """v9 SLO : partition de ~10 Go en cache NVMe, T_ready ≤ 60 s (médiane des essais froids)."""
     res = {}
@@ -970,7 +1056,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--cold-n", type=int, default=3)
     ap.add_argument("--warm-n", type=int, default=10)
     ap.add_argument("--hot-n", type=int, default=30)
-    ap.add_argument("--calib-n", type=int, default=2)
+    ap.add_argument("--calib-n", type=int, default=5,
+                    help="runs de calibration init/warm-up par plage (2 dans la session publiée du 2026-12-11)")
+    ap.add_argument("--loader-history", type=Path,
+                    help="rapport JSON d'une session antérieure : débits du chargeur pour l'estimation B "
+                         "(défaut : passe CPU de la même session)")
     ap.add_argument("--cold-ranges", nargs="+", default=["slo", "full"], choices=["slo", "full", "half"])
     ap.add_argument("--no-cold-reverify", dest="cold_reverify", action="store_false")
     ap.add_argument("--probe-bytes", type=int, default=GIB)
@@ -1021,9 +1111,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if a.cpu_only:
         report["gpu"] = {"status": "non évalué", "reason": "--cpu-only (GPU réservé par un autre banc)"}
     else:
-        if "loader_Bps_median" not in cpu_disk["cold"]:
-            raise RuntimeError("aucun essai disque froid valide : estimation (B) impossible")
-        loader = {"cold": cpu_disk["cold"]["loader_Bps_median"], "warm": cpu_disk["warm"]["loader_Bps_median"]}
+        if a.loader_history:
+            loader = loader_rates(json.loads(a.loader_history.read_text(encoding="utf-8")))
+            report["loader_source_B"] = {"kind": "session antérieure", "file": a.loader_history.name, **loader}
+        else:
+            loader = loader_rates(report)
+            report["loader_source_B"] = {"kind": "même session (passe CPU)", **loader}
         gpu = gpu_scenarios(a, a.folder, scratch, g, ranges, expected, probes["sha256_ram_Bps"], loader, log)
         report["gpu"] = gpu
         report["slo_10GB_nvme"] = slo_check(gpu["scenarios"])
