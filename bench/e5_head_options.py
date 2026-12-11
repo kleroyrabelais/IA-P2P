@@ -17,7 +17,15 @@ position d'un Prefill réel de ``--context`` tokens). On chronomètre, borné pa
   sur le même GPU : pas un second hôte) et sur CPU en BF16 et en FP32 (autre classe numérique).
 
 Le transfert réseau n'est pas mesuré (un seul hôte) : il est **estimé** à partir des octets utiles
-(``head_return_bytes``) et des octets de trame encodés par ``p2pinfer.protocol``. La bande passante
+(``head_return_bytes``) et des octets de trame encodés par ``p2pinfer.protocol``.
+
+Critère de l'option par défaut (falsifiable, fondé sur les temps mesurés) : coût total par token =
+nœud + sérialisation de la trame de retour (20 Mbit/s, 100 Mbit/s, 1 Gbit/s ; latence identique
+pour toutes les options, un message par token) + client. A est confirmée dans un mode si, à chaque
+débit, son coût total ne dépasse pas de plus de 5 % le meilleur coût des options éligibles :
+toutes en glouton (B y est exact) ; A, C et D en échantillonné (le tirage de B parmi k est
+approximatif, il est publié mais non éligible). D est mesurée avec un client GPU de même classe
+(cas le plus favorable à D). La bande passante
 mémoire GPU et CPU est mesurée pour confronter l'estimateur ``output_head_compute_s`` du §3.5.
 Le rapport (JSON compact < 50 Ko) ne contient ni token ni activation.
 """
@@ -34,14 +42,15 @@ from typing import Any, Callable, Sequence
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bench.e1_itl_baseline import statistics  # noqa: E402
-from bench.m1_common import (QWEN_D, QWEN_LAYERS, QWEN_VOCAB, deterministic_cuda, dump_compact,  # noqa: E402
-                             e2_module, gpu_state, ids_sha256, provenance, random_prompt)
+from bench.m1_common import (QWEN_D, QWEN_LAYERS, QWEN_VOCAB, bandwidth_Bps, deterministic_cuda,  # noqa: E402
+                             dump_compact, e2_module, gpu_state, ids_sha256, provenance, random_prompt)
 from p2pinfer.memory import (head_return_bytes, output_head_bytes, output_head_compute_s,  # noqa: E402
                              transfer_time_s)
 
 K = 64
 RATES_BPS = (20e6, 100e6, 1e9)
 TOLERANCE = 0.25           # estimation confirmée si |mesuré / estimé − 1| ≤ 25 %
+DEFAULT_MARGIN = 0.05      # A confirmée si coût total ≤ (1 + 5 %) × meilleur coût éligible
 CDC = {"V": 128_000, "d": 8192, "b": 2, "bw_Bps": 500e9}  # hypothèses du tableau §3.5
 
 
@@ -53,6 +62,29 @@ def option_bytes(vocab: int, d: int, b: int, k: int = K) -> dict[str, int]:
 def transfer_table(useful: dict[str, int], rates: Sequence[float] = RATES_BPS) -> dict[str, dict[str, float]]:
     """Durée de sérialisation des octets utiles (ms), **estimée** : un seul hôte, aucun réseau."""
     return {o: {f"{r / 1e6:g}Mbit/s": transfer_time_s(n, r) * 1000 for r in rates} for o, n in useful.items()}
+
+
+def total_costs(compute_ms: dict[str, float], frame_bytes: dict[str, int],
+                rates: Sequence[float] = RATES_BPS) -> dict[str, dict[str, float]]:
+    """Coût total par token (ms) et par débit : calcul nœud + client + sérialisation de la trame."""
+    if set(compute_ms) - set(frame_bytes):
+        raise ValueError("option sans taille de trame")
+    return {f"{r / 1e6:g}Mbit/s": {o: ms + transfer_time_s(frame_bytes[o], r) * 1000
+                                   for o, ms in compute_ms.items()} for r in rates}
+
+
+def default_check(totals: dict[str, dict[str, float]], eligible: Sequence[str], candidate: str = "A",
+                  margin: float = DEFAULT_MARGIN) -> dict:
+    """A confirmée si, à chaque débit, coût(A) ≤ (1 + marge) × min(coûts éligibles)."""
+    if candidate not in eligible:
+        raise ValueError("le candidat doit être éligible")
+    per_rate, ok = {}, True
+    for rate, costs in totals.items():
+        best = min(eligible, key=lambda o: costs[o])
+        ratio = costs[candidate] / costs[best]
+        per_rate[rate] = {"best": best, "candidate_over_best": ratio}
+        ok = ok and ratio <= 1 + margin
+    return {"confirmed": ok, "eligible": list(eligible), "margin": margin, "per_rate": per_rate}
 
 
 def verdict_ratio(ratio: float, tol: float = TOLERANCE) -> str:
@@ -74,14 +106,25 @@ def topk_select(values: Any, indices: Any) -> int:
 
 
 def measure(ops: dict[str, Callable[[], Any]], sync: Callable[[], None], warmup: int, runs: int,
-            iters: int, seed: int, clock: Callable[[], int] = time.perf_counter_ns) -> dict[str, list[list[float]]]:
-    """Séries de ``iters`` appels par opération ; ordre des opérations mélangé à chaque série."""
+            iters: int, seed: int, clock: Callable[[], int] = time.perf_counter_ns,
+            prime_s: float = 0.0) -> dict[str, list[list[float]]]:
+    """Séries de ``iters`` appels par opération ; ordre des opérations mélangé à chaque série.
+
+    ``prime_s`` : avant chaque série, l'opération tourne sans mesure pendant ``prime_s`` secondes.
+    Sans cela, une série GPU qui suit une opération CPU longue (tirage, tête CPU) trouve le GPU à
+    horloge réduite : la tête mesurait alors 1,43 ms contre 0,65 ms GPU chaud (RTX 5090). Sur un
+    nœud réel, la tête suit immédiatement les couches : l'état chaud est l'état représentatif.
+    """
     names = list(ops)
     out: dict[str, list[list[float]]] = {n: [] for n in names}
     for rep in range(warmup + runs):
         order = names[:]
         random.Random(seed * 7919 + rep).shuffle(order)
         for n in order:
+            deadline = clock() + int(prime_s * 1e9)
+            while clock() < deadline:
+                ops[n]()
+                sync()
             series = []
             for _ in range(iters):
                 sync()
@@ -101,20 +144,6 @@ def summarize(samples: dict[str, list[list[float]]], seed: int) -> dict[str, dic
         st.pop("runs_ms")  # rapport compact : statistiques seulement
         res[n] = st
     return res
-
-
-def bandwidth_Bps(copy: Callable[[], None], nbytes: int, sync: Callable[[], None], reps: int = 5,
-                  clock: Callable[[], int] = time.perf_counter_ns) -> float:
-    """Débit mémoire effectif d'une copie (lecture + écriture = 2 × octets), meilleure de ``reps``."""
-    best = float("inf")
-    copy()
-    for _ in range(reps):
-        sync()
-        t0 = clock()
-        copy()
-        sync()
-        best = min(best, (clock() - t0) / 1e9)
-    return 2 * nbytes / best
 
 
 def return_frames(vocab: int, d: int, k: int = K) -> dict[str, int]:
@@ -140,11 +169,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--warmup", type=int, default=5)
     ap.add_argument("--runs", type=int, default=30)
     ap.add_argument("--iters", type=int, default=10)
+    ap.add_argument("--prime", type=float, default=0.2, help="s de préchauffe de chaque opération avant sa série")
     ap.add_argument("--cpu-threads", type=int, default=0, help="0 = valeur par défaut de torch")
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args(argv)
-    if not 1 <= a.context <= 4096 or a.runs < 30 or a.warmup < 1 or a.iters < 1:
-        ap.error("contexte dans [1, 4096], runs ≥ 30, warmup ≥ 1, iters ≥ 1")
+    if not 1 <= a.context <= 4096 or a.runs < 30 or a.warmup < 1 or a.iters < 1 or not 0 <= a.prime <= 5:
+        ap.error("contexte dans [1, 4096], runs ≥ 30, warmup ≥ 1, iters ≥ 1, prime dans [0, 5] s")
 
     deterministic_cuda(a.seed)
     import torch
@@ -199,16 +229,20 @@ def main(argv: Sequence[str] | None = None) -> int:
             "A_node_sample": lambda: sample_option_a(gpu_logits(), p_sample, sid, 0),
             "B_node": b_node,
             "B_client": lambda: topk_select(b_out[0], b_out[1]),
+            "B_client_sample": lambda: int(b_out[1][sample_option_a(b_out[0], p_sample, sid, 0)]),
             "C_node": lambda: gpu_logits().cpu(),
+            "C_client_greedy": lambda: sample_option_a(logits_cpu, p_greedy, sid, 0),
             "C_client_sample": lambda: sample_option_a(logits_cpu, p_sample, sid, 0),
             "D_node": lambda: h.cpu(),
             "D_client_gpu": lambda: int(head(rms_norm(h_cpu.to("cuda"), norm.weight, eps))[0, -1].argmax()),
+            "D_client_gpu_sample": lambda: sample_option_a(head(rms_norm(h_cpu.to("cuda"), norm.weight, eps))[0, -1],
+                                                           p_sample, sid, 0),
             "D_client_cpu_bf16": lambda: int(cpu_logits(w_cpu_bf16, n_cpu_bf16, h_cpu).argmax()),
             "D_client_cpu_f32": lambda: int(cpu_logits(w_cpu_f32, n_cpu_f32, h_cpu.float()).argmax()),
             "spec_head_1_position": lambda: head(h[:, -1:]),
             "spec_head_5_positions": lambda: head(h_spec),
         }
-        stats = summarize(measure(ops, sync, a.warmup, a.runs, a.iters, a.seed), a.seed)
+        stats = summarize(measure(ops, sync, a.warmup, a.runs, a.iters, a.seed, prime_s=a.prime), a.seed)
 
         # Exactitude (§9.5) : B glouton = argmax complet ; D sur CPU = autre classe numérique.
         cpu16 = cpu_logits(w_cpu_bf16, n_cpu_bf16, h_cpu).float()
@@ -284,9 +318,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         "experiment": "E5", "task": "T-041", **prov,
         "V": QWEN_VOCAB, "d": QWEN_D, "b": 2, "k": K, "context": a.context, "seed": a.seed,
         "prompt": {"kind": "ids uniformes (graine)", "sha256": ids_sha256(prompt)},
-        "cpu_threads": torch.get_num_threads(), "warmup": a.warmup, "runs": a.runs, "iters_per_run": a.iters,
+        "cpu_threads": torch.get_num_threads(), "prime_s_per_series": a.prime, "warmup": a.warmup, "runs": a.runs, "iters_per_run": a.iters,
         "head_bytes": head_bytes, "tied_embeddings": False,
-        "bandwidth_Bps": {"gpu": bw_gpu, "cpu": bw_cpu, "method": "copie de 2 Gio, 2 × octets / meilleur temps"},
+        "bandwidth_Bps": {"gpu": bw_gpu, "cpu": bw_cpu,
+                          "method": "copie de 2 Gio, 2 × octets / meilleur temps, après 0,5 s de préchauffe soutenue"},
         "timings_ms": stats, "head_estimate_checks": checks, "options": options, "exactness": exact,
         "speculation_shared_read": {"head_1_ms": med["spec_head_1_position"],
                                     "head_5_ms": med["spec_head_5_positions"],
@@ -299,17 +334,34 @@ def main(argv: Sequence[str] | None = None) -> int:
         "gpu_start": gpu_start, "gpu_end": gpu_state(),
         "scope": "profil 0 : 1 hôte, 1 GPU ; client D simulé sur le même hôte ; réseau estimé",
     }
-    a_cost = max(options["A"]["node_ms"]["greedy"], 0.0)
-    smallest_return = min(useful, key=useful.get) == "A"
+    compute = {
+        "greedy": {"A": med["A_node_greedy"], "B": med["B_node"] + med["B_client"],
+                   "C": med["C_node"] + med["C_client_greedy"], "D": med["D_node"] + med["D_client_gpu"]},
+        "sample_option_a": {"A": med["A_node_sample"], "B": med["B_node"] + med["B_client_sample"],
+                            "C": med["C_node"] + med["C_client_sample"],
+                            "D": med["D_node"] + med["D_client_gpu_sample"]},
+    }
+    totals = {mode: total_costs(c, frames) for mode, c in compute.items()}
+    checks_default = {"greedy": default_check(totals["greedy"], "ABCD"),
+                      "sample_option_a": default_check(totals["sample_option_a"], "ACD")}
     report["default_option"] = {
-        "option": "A", "confirmed": smallest_return and exact["A_greedy_equals_argmax"],
-        "reason": "plus petit retour, même tête sur le dernier nœud que B et C, tirage exact",
-        "A_node_greedy_ms": a_cost,
+        "option": "A",
+        "criterion": "coût total par token (nœud + trame de retour sérialisée au débit + client), médianes "
+                     "mesurées ; A ≤ (1 + 5 %) × meilleur éligible à chaque débit ; glouton : A, B, C, D ; "
+                     "échantillonné : A, C, D (tirage de B approximatif, non éligible)",
+        "compute_ms": compute, "total_ms": totals, "checks": checks_default,
+        "confirmed": {m: c["confirmed"] for m, c in checks_default.items()},
+        "sampler_cost_ms": med["A_node_sample"] - med["A_node_greedy"],
+        "sampler_note": "écart A échantillonné − A glouton : tirage sample_option_a sur CPU float64 "
+                        "(vocabulaire complet), payé par toute option à tirage exact",
     }
     bad = [k for k in ("A_greedy_equals_argmax", "B_greedy_equals_argmax", "C_greedy_equals_argmax")
            if not exact[k]]
-    report["verdict"] = "réussi" if not bad and report["default_option"]["confirmed"] else "échoué"
-    report["reasons"] = bad
+    not_confirmed = [f"option A non confirmée en mode {m}"
+                     for m, ok in report["default_option"]["confirmed"].items() if not ok]
+    report["verdict"] = "réussi" if not bad and not not_confirmed else "échoué"
+    report["reasons"] = bad + not_confirmed
+    sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # UTF-8 et LF même sous Windows
     print(dump_compact(report))
     return 0 if report["verdict"] == "réussi" else 1
 

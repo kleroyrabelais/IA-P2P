@@ -3,8 +3,8 @@
 import pytest
 import torch
 
-from bench.e5_head_options import (measure, option_bytes, return_frames, rms_norm, summarize, topk_select,
-                                   transfer_table, verdict_ratio)
+from bench.e5_head_options import (default_check, measure, option_bytes, return_frames, rms_norm, summarize,
+                                   topk_select, total_costs, transfer_table, verdict_ratio)
 from bench.m1_common import dump_compact
 from p2pinfer.memory import head_return_bytes
 
@@ -72,3 +72,43 @@ def test_measure_shuffles_and_drops_warmup():
     stats = summarize(out, 1)
     assert stats["x"]["median_ms"] == 1.0 and "runs_ms" not in stats["x"]
     assert len(dump_compact({"timings_ms": stats}).encode()) < 50_000
+
+
+def test_total_costs_add_frame_serialisation_to_compute():
+    t = total_costs({"A": 1.0, "C": 1.0}, {"A": 90, "C": 304210}, rates=(1e9,))
+    assert t["1000Mbit/s"]["A"] == pytest.approx(1.0 + 90 * 8 / 1e9 * 1000)
+    assert t["1000Mbit/s"]["C"] == pytest.approx(1.0 + 304210 * 8 / 1e9 * 1000)
+    with pytest.raises(ValueError):
+        total_costs({"X": 1.0}, {"A": 1})
+
+
+def test_default_check_is_falsified_by_measured_times():
+    frames = {"A": 90, "B": 514, "C": 304210, "D": 7258}
+    # A échantillonnée coûte 18 ms quand B et D coûtent ~2 ms : non confirmée.
+    slow_a = total_costs({"A": 18.3, "B": 1.85, "C": 17.6, "D": 1.6}, frames)
+    assert not default_check(slow_a, "ABCD")["confirmed"]
+    assert not default_check(slow_a, "ACD")["confirmed"]
+    # A au meilleur coût : confirmée ; B exclue en échantillonné ne compte pas.
+    fast_a = total_costs({"A": 1.5, "B": 1.0, "C": 1.6, "D": 1.55}, frames)
+    chk = default_check(fast_a, "ACD")
+    assert chk["confirmed"] and chk["per_rate"]["20Mbit/s"]["best"] == "A"
+    assert not default_check(fast_a, "ABCD")["confirmed"]  # B est 33 % moins chère
+    # Marge de 5 % : A à +4 % du meilleur reste confirmée, à +6 % non.
+    near = {"r": {"A": 1.04, "D": 1.0}}
+    assert default_check(near, "AD")["confirmed"]
+    assert not default_check({"r": {"A": 1.06, "D": 1.0}}, "AD")["confirmed"]
+    with pytest.raises(ValueError):
+        default_check(near, "D")
+
+
+def test_measure_primes_each_series_without_recording_it():
+    t = [0]
+    calls = []
+
+    def clock():
+        t[0] += 1_000_000
+        return t[0]
+    out = measure({"x": lambda: calls.append(1)}, lambda: None, warmup=1, runs=30, iters=2, seed=1,
+                  clock=clock, prime_s=0.005)
+    assert len(out["x"]) == 30 and all(s == [1.0, 1.0] for s in out["x"])
+    assert len(calls) > 31 * 2  # appels de préchauffe en plus des mesures

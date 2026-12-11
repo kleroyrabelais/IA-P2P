@@ -14,6 +14,7 @@ import math
 import os
 import platform
 import subprocess
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -167,3 +168,84 @@ def timed(fn: Callable[[], Any], sync: Callable[[], None], clock: Callable[[], i
     out = fn()
     sync()
     return out, (clock() - t0) / 1e6
+
+
+def bandwidth_Bps(copy: Callable[[], None], nbytes: int, sync: Callable[[], None], reps: int = 5,
+                  clock: Callable[[], int] = time.perf_counter_ns, passes: int = 2,
+                  warmup_s: float = 0.5) -> float:
+    """Débit mémoire effectif, meilleure de ``reps`` : ``passes`` × octets / durée.
+
+    Copie : lecture + écriture, ``passes = 2`` ; lecture seule (GEMV) : ``passes = 1``.
+    Préchauffe soutenue de ``warmup_s`` avant la mesure : sans elle, un GPU sorti d'une phase
+    inactive (chargement des poids) reste à horloge mémoire réduite et le débit mesuré est environ
+    divisé par deux (observé sur RTX 5090 : 771 Go/s contre 1 513 Go/s pour la même copie).
+    """
+    if reps < 1 or nbytes <= 0 or passes < 1 or warmup_s < 0:
+        raise ValueError("paramètres de mesure de débit invalides")
+    best = float("inf")
+    deadline = clock() + int(warmup_s * 1e9)
+    copy()
+    sync()
+    while clock() < deadline:
+        copy()
+        sync()
+    for _ in range(reps):
+        sync()
+        t0 = clock()
+        copy()
+        sync()
+        best = min(best, (clock() - t0) / 1e9)
+    return passes * nbytes / best
+
+
+def system_cpu_times() -> tuple[int, int, int] | None:
+    """(inactif, noyau, utilisateur) du système entier, en 100 ns (Windows ``GetSystemTimes``).
+
+    Le temps noyau inclut le temps inactif. ``None`` hors Windows ou en cas d'échec : la charge
+    est alors déclarée « non évaluée », jamais devinée (§0.4).
+    """
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    ft = [wintypes.FILETIME() for _ in range(3)]
+    if not ctypes.windll.kernel32.GetSystemTimes(*(ctypes.byref(f) for f in ft)):
+        return None
+    return tuple((f.dwHighDateTime << 32) | f.dwLowDateTime for f in ft)  # type: ignore[return-value]
+
+
+def cpu_busy_fraction(before: tuple[int, int, int], after: tuple[int, int, int]) -> float:
+    """Part occupée de l'ensemble des cœurs logiques entre deux relevés ``system_cpu_times``."""
+    idle, kernel, user = (a - b for a, b in zip(after, before))
+    total = kernel + user
+    if total <= 0 or idle < 0 or idle > total:
+        raise ValueError("relevés CPU incohérents")
+    return 1.0 - idle / total
+
+
+def process_count() -> int | dict:
+    """Nombre de processus du système (facteur confondant, §16.1) ; aucun nom n'est publié."""
+    if os.name != "nt":
+        return _not_evaluated("hors Windows")
+    import ctypes
+    from ctypes import wintypes
+
+    size = 4096
+    while size <= 1 << 20:
+        pids = (wintypes.DWORD * size)()
+        got = wintypes.DWORD()
+        if not ctypes.windll.psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(got)):
+            return _not_evaluated("EnumProcesses en échec")
+        n = got.value // ctypes.sizeof(wintypes.DWORD)
+        if n < size:
+            return n
+        size *= 2
+    return _not_evaluated("trop de processus")
+
+
+def bandwidth_floor_ms(read_bytes: float, bw_Bps: float) -> float:
+    """Plancher de temps imposé par la bande passante : octets lus / débit mesuré (ms)."""
+    if read_bytes < 0 or bw_Bps <= 0:
+        raise ValueError("octets négatifs ou débit non positif")
+    return read_bytes / bw_Bps * 1000.0

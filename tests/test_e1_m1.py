@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from bench.e1_m1_qwen import context_report, measure_run_m1, schedule, verdict
-from bench.m1_common import dump_compact, ids_sha256
+from bench.e1_m1_qwen import attribution, component_stats, context_report, measure_run_m1, schedule, verdict
+from bench.m1_common import (bandwidth_Bps, bandwidth_floor_ms, cpu_busy_fraction, dump_compact, ids_sha256,
+                             process_count, system_cpu_times)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -101,3 +102,54 @@ def test_importing_the_bench_does_not_import_transformers():
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True,
                          env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")}, check=True)
     assert out.stdout.strip() == "False"
+
+
+def test_attribution_reports_shares_and_explicit_hypothesis():
+    # Noyaux 8 ms, plancher 7,5 ms, span 27 ms, ITL 28 ms : GPU inactif dominant (lancement).
+    a = attribution(28.0, 27.0, 8.0, 7.5)
+    assert a["shares_of_itl"]["host_tail"] == pytest.approx(1 / 28)
+    assert a["shares_of_itl"]["gpu_idle_in_step"] == pytest.approx(19 / 28)
+    assert a["hypothesis"].startswith("lancement") and "10 points" in a["criterion"]
+    # Noyaux et GPU inactif presque à égalité : mixte, noyaux proches du plancher.
+    m = attribution(22.3, 21.8, 11.0, 9.3)["hypothesis"]
+    assert m.startswith("mixte") and "bande passante" in m and "lancement" in m
+    assert attribution(10.0, 9.5, 9.0, 8.6)["hypothesis"] == "noyaux GPU limités par la bande passante mémoire"
+    assert attribution(10.0, 9.5, 9.0, 2.0)["hypothesis"] == "noyaux GPU au-dessus du plancher mémoire"
+    assert "hôte" in attribution(10.0, 2.0, 1.5, 1.0)["hypothesis"]
+    with pytest.raises(ValueError):
+        attribution(0.0, 0.0, 0.0, 0.0)
+
+
+def test_component_stats_drop_raw_series():
+    st = component_stats([[1.0, 2.0]] * 30, 1)
+    assert "runs_ms" not in st and st["median_ms"] == 1.5
+
+
+def test_bandwidth_floor_and_cpu_fraction():
+    assert bandwidth_floor_ms(15e9, 1.5e12) == pytest.approx(10.0)
+    with pytest.raises(ValueError):
+        bandwidth_floor_ms(1.0, 0.0)
+    assert cpu_busy_fraction((0, 0, 0), (25, 100, 0)) == pytest.approx(0.75)
+    with pytest.raises(ValueError):
+        cpu_busy_fraction((0, 0, 0), (200, 100, 0))
+    t = system_cpu_times()
+    if t is not None:
+        assert len(t) == 3 and t[0] <= t[1]
+    n = process_count()
+    assert (isinstance(n, int) and n > 0) or n["status"] == "non évalué"
+
+
+def test_bandwidth_warms_up_before_timing_and_counts_passes():
+    t = [0]
+    calls = []
+
+    def clock():
+        t[0] += 1_000_000  # 1 ms par lecture
+        return t[0]
+
+    bw = bandwidth_Bps(lambda: calls.append(1), 1000, lambda: None, reps=3, clock=clock, passes=1, warmup_s=0.01)
+    assert len(calls) > 3 + 5  # préchauffe soutenue avant les mesures
+    assert bw == pytest.approx(1000 / 1e-3)
+    assert bandwidth_Bps(lambda: None, 1000, lambda: None, reps=1, clock=clock, warmup_s=0) == pytest.approx(2e6)
+    with pytest.raises(ValueError):
+        bandwidth_Bps(lambda: None, 0, lambda: None)
