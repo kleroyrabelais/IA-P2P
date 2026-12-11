@@ -765,14 +765,16 @@ def m1_stop_scenario(weights: str, repeats: int) -> tuple[dict, dict]:  # pragma
             socket.create_connection((wp.host, wp.port), timeout=1).close()
         except OSError:
             ports_closed += 1
-        t0 = time.monotonic()        # libération WDDM asynchrone : sondée jusqu'à 10 s
+        # Libération WDDM asynchrone : sondée jusqu'à 10 s. Critère unilatéral (VRAM libre revenue au
+        # moins à l'avant-lancement − tolérance) : le bureau peut rendre de la VRAM pendant l'essai.
+        t0 = time.monotonic()
         delta = probe().free_bytes - free_before
-        while abs(delta) > tol and time.monotonic() - t0 < 10:
+        while delta < -tol and time.monotonic() - t0 < 10:
             time.sleep(0.1)
             delta = probe().free_bytes - free_before
         deltas.append(float(delta))
         release_s.append(time.monotonic() - t0)
-        released += int(abs(delta) <= tol)
+        released += int(delta >= -tol)
     local = {"repeats": repeats, "steps": stop_steps(per_step), "total_ms": dist(totals),
              "drain_roundtrip_ms": dist(roundtrips), "complete": complete, "orphans": orphans,
              "ports_closed": ports_closed, "vram_released": released == repeats,
@@ -786,7 +788,7 @@ def m1_stop_scenario(weights: str, repeats: int) -> tuple[dict, dict]:  # pragma
                    "ports_closed": ports_closed, "vram_released": released, "generating_at_stop": generating,
                    "kv_reserved_after_drain_max_bytes": max(k or 0 for k in kv_after),
                    "vram_release_wait_s": dist(release_s)},
-                  f"4 étapes complètes, 0 orphelin, port fermé, |Δ VRAM libre| ≤ {tol // MIB} Mio à chaque "
+                  f"4 étapes complètes, 0 orphelin, port fermé, VRAM libre ≥ avant-lancement − {tol // MIB} Mio à chaque "
                   "essai ; distribution publiée (aucune promesse de durée)", "pass" if ok else "fail",
                   f"poids M1 ≈ {vram // GIB} Gio d'arène ; {M1_PARTITION_NOTE}")
     return sc, local
