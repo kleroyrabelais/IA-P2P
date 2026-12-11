@@ -160,7 +160,9 @@ def gpu_info() -> dict[str, Any]:
 
 
 def git_commit() -> Optional[str]:
-    return run_text(["git", "-C", str(ROOT), "rev-parse", "HEAD"])
+    """HEAD du dépôt ; ``P2P_GIT_COMMIT`` sert quand git est absent (ex. WSL sur un worktree Windows)."""
+    sha = run_text(["git", "-C", str(ROOT), "rev-parse", "HEAD"]) or os.environ.get("P2P_GIT_COMMIT")
+    return sha if sha and len(sha) == 40 and all(c in "0123456789abcdef" for c in sha) else None
 
 
 def scenario(sid: str, resource: str, quota: Any, method: str, repeats: int, metrics: dict,
@@ -509,7 +511,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     }
     text = dump_compact(report)
     out = Path(a.out) if a.out else ROOT / "bench" / "results" / f"t046_quotas_{label(osd, gpu)}.json"
-    out.write_text(text + "\n", encoding="utf-8")
+    out.write_text(text + "\n", encoding="utf-8", newline="\n")
     verdicts = {s["id"]: s["verdict"] for s in scenarios}
     print(json.dumps({"out": str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out),
                       "bytes": len(text.encode()), "verdicts": verdicts}, ensure_ascii=False))
