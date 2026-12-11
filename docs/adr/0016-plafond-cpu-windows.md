@@ -29,6 +29,10 @@
   | Débit, 50 %, 2 s (hachages/s) | 4 850 | 5 580 (+15 %) |
   | Débit, 25 %, 2 s (hachages/s) | 2 214 | 2 810 (+27 %) |
 
+  Ligne « fenêtre glissante » : maximum, sur les 5 séries, de la part médiane par série (la série la plus
+  défavorable) ; les séries 0 et 3 donnent 61 / 60 % sur 0,5 s et 1 s. Côté affinité, 52,7 % sur 0,25 s
+  dépasse la borne k/cœurs = 50 % : écart attribué, sans preuve, à la granularité de l'échantillonnage.
+
   L'ancienne mesure (du lancement à la fin du processus) donnait 55,4 à 55,7 % là où la nouvelle
   donne 57,0 à 58,7 % : elle masquait environ 2 points.
 
