@@ -1,0 +1,31 @@
+{
+  "model": "Qwen2.5-7B-Instruct",
+  "config_sha256": "7463bb0ea78315365e6c6b74de4e73bbcc8359dfb0c5a737584e077d42c0b03c",
+  "shards_sha256": {
+    "model-00001-of-00004.safetensors": "a1333e6293854747c481288ea83b348226af178dd565c49b6f9495ba1966aba7",
+    "model-00002-of-00004.safetensors": "f5d25a2772cb825164a2a2c0fb6d51a87e282abf21e4dd75bc5cfb3cd0ea6185",
+    "model-00003-of-00004.safetensors": "8efdec4c1bc12317ae1a38dc42b595ce777738a64deea3fcb8a0a91381bcdfd5",
+    "model-00004-of-00004.safetensors": "1a72d403cdf0c1ec3cb7f289f17b394a01e64394c2e9b3c0f94dbce3faf879bd"
+  },
+  "profile_sha256": "2fe6eca9ba6c74ac7769a36251087598b97a4a9a50f8e08ee4b95a6399a24a4e",
+  "numeric_class": "qwen-m1-1/cuda-13.4/sm120/bfloat16/torch-2.15.0+cu134/hf-4.57.6/eager/det-1/tf32-0/batch1-fixed",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "cut": 14,
+  "transport": "TCP loopback StageWorker",
+  "dtype": "BF16",
+  "prefill_tokens": 16,
+  "decode_steps": 8,
+  "logits_compared": 3649536,
+  "bit_exact": true,
+  "greedy_tokens_equal": true,
+  "workers": [
+    {
+      "steps": 9,
+      "kv_released": true
+    },
+    {
+      "steps": 9,
+      "kv_released": true
+    }
+  ]
+}

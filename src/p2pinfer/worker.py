@@ -515,7 +515,8 @@ class StageWorker:
                  budget_factory: Optional[Callable[[], SessionBudget]] = None,
                  kv_budget_bytes: Optional[int] = DEFAULT_KV_BUDGET_BYTES,
                  plan_context: Optional[int] = None, plan_concurrency: int = 1,
-                 max_connections: int = MAX_CONNECTIONS) -> None:
+                 max_connections: int = MAX_CONNECTIONS,
+                 qwen_folder: Optional[Path] = None) -> None:
         cfg.validate()
         spec = PartitionSpec(start, end, has_embedding=start == 0, has_head=end == cfg.n_layers)
         spec.validate(cfg)
@@ -534,22 +535,30 @@ class StageWorker:
         self.cfg, self.spec, self.next_hop = cfg, spec, next_hop
         self.credit, self.timeout_s, self.limits = credit, timeout_s, limits
         self.budget_factory = budget_factory or SessionBudget
-        # 1) manifeste : signature, validité, révocation, puis conformité à la configuration
-        if manifest is None:
-            manifest = dev_manifest(cfg, seed)
-        self.fingerprint = verify_manifest(manifest, dev_trusted_keys() if trusted_keys is None else trusted_keys,
-                                           revoked_ids)
-        check_architecture(manifest, cfg)
-        self.manifest = manifest
-        # 2) poids : chaque chunk vérifié contre le manifeste AVANT exécution (§6.4)
-        if weights is None:
-            weights = init_state_dict(cfg, seed)
-        verified = verify_partition_weights(manifest, cfg, spec, weights)
-        del weights
         torch.set_num_threads(threads)
         torch.use_deterministic_algorithms(True)
-        self.engine = TorchReferenceEngine(kv_budget_bytes)  # plafond KV global (E_NO_CAPACITY)
-        self.engine.load_partition(cfg, spec, verified)
+        if qwen_folder is not None:
+            from p2pinfer.qwen_m1 import FINGERPRINT, PROFILE, QwenM1Config, QwenM1Engine
+            if cfg != QwenM1Config() or any(x is not None for x in (manifest, trusted_keys, weights)) or revoked_ids:
+                raise ProtocolError(ErrorCode.E_UNSUPPORTED, "M1 exige son profil local épinglé, sans surcharge")
+            self.engine = QwenM1Engine(qwen_folder, start, end, kv_budget_bytes)
+            self.fingerprint, self.manifest = FINGERPRINT, PROFILE
+            self.numeric_class = self.engine.numerical_class()
+        else:
+            # Manifeste signé et chunks vérifiés avant tout calcul du modèle de dev.
+            if manifest is None:
+                manifest = dev_manifest(cfg, seed)
+            self.fingerprint = verify_manifest(manifest, dev_trusted_keys() if trusted_keys is None else trusted_keys,
+                                               revoked_ids)
+            check_architecture(manifest, cfg)
+            self.manifest = manifest
+            if weights is None:
+                weights = init_state_dict(cfg, seed)
+            verified = verify_partition_weights(manifest, cfg, spec, weights)
+            del weights
+            self.engine = TorchReferenceEngine(kv_budget_bytes)
+            self.engine.load_partition(cfg, spec, verified)
+            self.numeric_class = numeric_class(cfg, threads)
         self.plan_context = plan_context
         self.plan_budget = None
         self.admission_lock = threading.Lock()
@@ -561,8 +570,6 @@ class StageWorker:
             self.slot_bytes = kv_bytes(per_token, plan_context)
             self.plan_budget = ResourceBudget(kv_bytes(per_token, plan_context, plan_concurrency),
                                               zeroizer=self._release_planned_kv)
-        del verified
-        self.numeric_class = numeric_class(cfg, threads)
         if self.engine.numerical_class() != self.numeric_class:
             raise ProtocolError(ErrorCode.E_NUMERIC_CLASS, "classe numérique inattendue")
         self.hello = make_hello(cfg, self.fingerprint, self.numeric_class, credit)
@@ -1207,6 +1214,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--plan-concurrency", type=int, default=1)
     ap.add_argument("--manifest", default=None, help="manifeste signé (JSON) ; défaut : manifeste de dev")
     ap.add_argument("--trusted-keys", default=None, help="JSON {key_id: clé publique Ed25519 hex}")
+    ap.add_argument("--qwen-m1", type=Path, help="dossier Qwen T-024, profil BF16 CUDA local épinglé")
     ap.add_argument("--no-stdin-watch", action="store_true")
     a = ap.parse_args(argv)
 
@@ -1219,6 +1227,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not 0 <= a.port <= 65535 or not 1 <= a.threads <= 256:
             raise _malformed("port ou threads hors bornes")
         cfg = ModelConfig(n_layers=a.n_layers, dtype=a.dtype)
+        if a.qwen_m1:
+            from p2pinfer.qwen_m1 import QwenM1Config
+            if a.dtype != "float32" or a.n_layers != ModelConfig().n_layers:
+                raise _malformed("--qwen-m1 fixe son dtype et son nombre de couches")
+            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+            cfg = QwenM1Config()
         nxt = parse_hostport(a.next) if a.next else None
         if a.manifest and not a.trusted_keys:
             # manifeste externe : jamais de confiance implicite en la clé de dev publique
@@ -1227,7 +1241,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         keys = _load_trusted_keys(Path(a.trusted_keys)) if a.trusted_keys else None
         w = StageWorker(cfg, a.seed, a.start, a.end, next_hop=nxt, credit=a.credit, threads=a.threads,
                         manifest=manifest, trusted_keys=keys, plan_context=a.plan_context,
-                        plan_concurrency=a.plan_concurrency)
+                        plan_concurrency=a.plan_concurrency, qwen_folder=a.qwen_m1)
         host, port = w.bind(a.host, a.port)
     except P2PError as e:
         emit({"event": "error", "code": e.code.value, "message": str(e)[:_ERR_MSG_MAX]})

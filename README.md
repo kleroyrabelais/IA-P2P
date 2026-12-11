@@ -10,7 +10,7 @@ Transformer** entre plusieurs ordinateurs d'un réseau privé (pipeline parallel
 
 **Phase 0.** Sur une RTX 5090, Qwen2.5-7B en BF16 donne les mêmes logits bit à bit en monolithe et en deux processus. La calibration inter-GPU attend une seconde classe de matériel. [Résultat E2](bench/results/e2_qwen_7b_rtx5090.json)
 
-**Phase 1 en cours.** Le pipeline fonctionne sur loopback. Le planificateur vérifie les plages de couches et le budget de chaque hôte. Le prochain jalon est une requête M1 de bout en bout sur deux machines LAN authentifiées, puis une exécution M2 qui démontre le bénéfice mémoire.
+**Phase 1 en cours.** Qwen2.5-7B BF16 fonctionne sur deux workers TCP loopback de la RTX 5090 : poids vérifiés, logits identiques au monolithe et KV libéré après déconnexion ([T-037](bench/results/e2_worker_qwen_rtx5090.json)). Le planificateur vérifie les plages de couches et le budget de chaque hôte. Le prochain jalon est une requête M1 de bout en bout sur deux machines LAN authentifiées, puis une exécution M2 qui démontre le bénéfice mémoire.
 
 [Plan des phases 0 à 6](docs/plan-des-phases.md) · [Tableau des tâches](docs/TASKS.md)
 

@@ -10,7 +10,7 @@ across several computers on a private network (pipeline parallelism). Specificat
 
 **Phase 0.** On one RTX 5090, the monolithic and two-process runs of Qwen2.5-7B in BF16 produced bit-identical logits. Cross-GPU calibration awaits a second GPU class. [E2 result](bench/results/e2_qwen_7b_rtx5090.json)
 
-**Phase 1 in progress.** The pipeline runs over loopback. The placement planner checks contiguous layer ranges against each host’s memory budget. The next milestone is an end-to-end M1 request on two authenticated LAN hosts, followed by an M2 run demonstrating the memory benefit.
+**Phase 1 in progress.** Qwen2.5-7B BF16 runs on two TCP loopback workers on the RTX 5090: verified weights, bit-identical logits and KV released after disconnect ([T-037](bench/results/e2_worker_qwen_rtx5090.json)). The placement planner checks contiguous layer ranges against each host’s memory budget. The next milestone is an end-to-end M1 request on two authenticated LAN hosts, followed by an M2 run demonstrating the memory benefit.
 
 [Phase 0–6 roadmap (French)](docs/plan-des-phases.md) · [Task board](docs/TASKS.md)
 

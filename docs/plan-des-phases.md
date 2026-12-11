@@ -1,13 +1,13 @@
 # Plan des phases 0 à 6
 
-État au 10 décembre 2026. Le premier jalon de terrain est de servir M1, un modèle instruct de 7 à 8 milliards de paramètres, sur deux machines d’un LAN privé. Le suivant consiste à exécuter M2, un modèle qui dépasse le budget de chacun des deux hôtes. Les critères numérotés de recette figurent au §16.5 de la [proposition v9](cahier-des-charges-v9.md). Les affectations et les statuts courants figurent dans [TASKS](TASKS.md).
+État au 11 décembre 2026. Le premier jalon de terrain est de servir M1, un modèle instruct de 7 à 8 milliards de paramètres, sur deux machines d’un LAN privé. Le suivant consiste à exécuter M2, un modèle qui dépasse le budget de chacun des deux hôtes. Les critères numérotés de recette figurent au §16.5 de la [proposition v9](cahier-des-charges-v9.md). Les affectations et les statuts courants figurent dans [TASKS](TASKS.md).
 
 ## Phase 0 — Équivalence et mesures de référence
 
 | Expérience | Acquis | Travail à terminer |
 | --- | --- | --- |
 | E1, latence mono-hôte | Le banc fonctionne sur le modèle CPU synthétique | Mesurer M1 à trois longueurs de contexte, publier médiane, p95 et dispersion sur au moins 30 répétitions par scénario |
-| E2, équivalence de coupure | 3 649 536 logits identiques bit à bit pour Qwen2.5-7B BF16 sur une RTX 5090, coupure à la couche 14 | Rejouer le test aux formes et contextes du moteur intégré. [Rapport E2](../bench/results/e2_qwen_7b_rtx5090.json) |
+| E2, équivalence de coupure | 3 649 536 logits identiques bit à bit pour Qwen2.5-7B BF16 sur une RTX 5090, coupure à la couche 14 | Rejoué sur deux workers M1 TCP (T-037), mêmes 16 positions Prefill et huit Decode. Étendre ensuite aux contextes de recette. [Rapport E2](../bench/results/e2_qwen_7b_rtx5090.json) |
 | E4, frontière | Le protocole décrit les tenseurs et leurs dtypes | Relever sur M1 le volume du tenseur principal, des tenseurs annexes et des octets transmis, en Prefill et Decode |
 | E9, choix du moteur | Les révisions et limites des alternatives sont documentées | Vérifier les six capacités du moteur (§9.2) et comparer les candidats retenus sur un banc identique. [Étude E9](e9-alternatives.md) |
 
@@ -18,7 +18,7 @@
 | Ordre | Action | Preuve attendue |
 | --- | --- | --- |
 | 1 | T-030 implémentée. L’option `--pipeline` sert les requêtes HTTP avec deux workers CPU sur loopback, sur le modèle de développement | Tester les deux routes, le flux SSE, une erreur avant et après ouverture du flux, puis la libération du KV après déconnexion. [API locale](../client/api-locale.md) |
-| 2 | Le plan T-031 et l’admission par bail T-036 fonctionnent sur le modèle de développement. Intégrer ensuite le chargement des partitions vérifiées de M1 au worker (T-037) | Sur loopback, le refus aval, la perte de l’ACK et l’abandon du coordinateur rendent le budget disponible. Il reste à reproduire E2 sur le chemin M1 intégré. [Plan de lancement](../orchestrator/plan-de-lancement.md) |
+| 2 | Le plan T-031 et l’admission par bail T-036 fonctionnent sur le modèle de développement. T-037 intègre les partitions M1 BF16 vérifiées au worker loopback | Sur loopback, le refus aval, la perte de l’ACK et l’abandon du coordinateur rendent le budget disponible. E2 est reproduit sur le chemin M1 intégré, avec libération du KV après déconnexion. [Résultat M1](../bench/results/e2_worker_qwen_rtx5090.json). Le lancement M1 depuis un manifeste signé externe reste à intégrer avant LAN. [Plan de lancement](../orchestrator/plan-de-lancement.md) |
 | 3 | Déployer l’agent et le worker isolé sur deux machines du LAN. Authentifier les identités avant le premier envoi de contenu | Servir M1 sur les deux hôtes. Tester refus d’identité, quotas, effacement du KV et perte d’un pair. Publier TTFT, ITL p50/p95 et comparaison E3 au modèle de latence. Clore les critères 1 à 11 |
 | 4 | Choisir M2 sur le profil S, M ou L selon les VRAM disponibles. Fixer la précision, le contexte et la politique d’offload | Pour E10, établir que chaque hôte seul dépasse son budget, exécuter le plan contigu à 4 096 tokens et relever les pics par hôte au chargement, au Prefill et au Decode. Clore le critère 12 |
 
