@@ -54,9 +54,13 @@ THRESHOLDS = {
     "vram_free_tolerance_bytes": 128 * MIB,
 }
 
-BUSY = ("import hashlib,threading,time\nb=bytes(1<<20)\n"
-        "def w():\n t=time.monotonic()+{d}\n while time.monotonic()<t: hashlib.sha256(b)\n"
-        "ts=[threading.Thread(target=w) for _ in range({n})]\n[t.start() for t in ts]\n[t.join() for t in ts]\n")
+# Charge CPU : {n} fils sha256 démarrent ensemble (barrière), l'enfant écrit « go » quand la charge
+# commence et « done <hachages> » quand elle finit. La fenêtre mesurée va de « go » à « done » :
+# ni le démarrage de Python ni sa sortie n'entrent au dénominateur.
+BUSY = ("import hashlib,threading,time\nb=bytes(1<<20)\nn={n}\nbar=threading.Barrier(n+1)\nc=[0]*n\n"
+        "def w(i):\n bar.wait()\n t=time.monotonic()+{d}\n while time.monotonic()<t:\n  hashlib.sha256(b);c[i]+=1\n"
+        "ts=[threading.Thread(target=w,args=(i,)) for i in range(n)]\n[t.start() for t in ts]\n"
+        "bar.wait()\nprint('go',flush=True)\n[t.join() for t in ts]\nprint('done',sum(c),flush=True)\n")
 ALLOC = ("import sys\nxs=[]\ntry:\n for i in range({steps}):\n  b=bytearray({chunk})\n"
          "  b[::4096]=b'\\x01'*len(range(0,len(b),4096))\n  xs.append(b)\n"
          "  print(len(xs)*{chunk}, flush=True)\n"
@@ -189,6 +193,53 @@ def not_evaluated(sid: str, resource: str, reason: str) -> dict:
 
 # --- CPU ------------------------------------------------------------------------------------------
 
+def cpu_run(cap: Optional[float], seconds: float, cores: int,
+            sampler_period_s: Optional[float] = None) -> dict[str, Any]:
+    """Une charge CPU confinée ; part mesurée entre les signaux « go » et « done » de l'enfant.
+
+    ``share`` : CPU du conteneur pendant [go, done] / (durée × cœurs), les deux bornes lues par le
+    parent (non confiné). ``share_spawn`` : ancienne mesure (du lancement à la fin du processus),
+    gardée pour chiffrer son biais. ``samples`` (si ``sampler_period_s``) : (t depuis go, CPU du
+    conteneur depuis go), pour l'analyse par fenêtre glissante.
+    """
+    samples: list[tuple[float, float]] = []
+    with ConfinedProcess(QuotaSpec(cpu_percent=cap)) as cp:
+        ts = time.perf_counter()
+        p = cp.start([sys.executable, "-c", BUSY.format(d=seconds, n=cores)], stdout=subprocess.PIPE, text=True)
+        stop = threading.Event()
+        try:
+            if p.stdout is None or p.stdout.readline().strip() != "go":
+                raise RuntimeError("charge CPU : signal « go » absent")
+            t0, c0 = time.perf_counter(), cp.stats().cpu_time_s
+            th = None
+            if sampler_period_s:
+                def sample() -> None:
+                    while not stop.is_set():
+                        samples.append((time.perf_counter() - t0, cp.stats().cpu_time_s - c0))
+                        stop.wait(sampler_period_s)
+                th = threading.Thread(target=sample, daemon=True)
+                th.start()
+            done = p.stdout.readline().split()
+            t1, c1 = time.perf_counter(), cp.stats().cpu_time_s
+            stop.set()
+            if th is not None:
+                th.join()
+            if len(done) != 2 or done[0] != "done" or not done[1].isdigit():
+                raise RuntimeError("charge CPU : signal « done » absent")
+            p.wait(timeout=120)
+            te, ce = time.perf_counter(), cp.stats().cpu_time_s
+        finally:
+            stop.set()
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+        st = cp.stats()
+        mech = cp.mechanisms["cpu"]
+    return {"share": 100.0 * (c1 - c0) / ((t1 - t0) * cores), "window_s": t1 - t0,
+            "share_spawn": 100.0 * ce / ((te - ts) * cores), "hashes_per_s": int(done[1]) / (t1 - t0),
+            "throttled": st.cpu_throttled, "mechanism": mech, "samples": samples}
+
+
 def cpu_scenarios(repeats: int, caps: tuple[Optional[float], ...] = (None, 25.0, 50.0),
                   seconds: float = SECONDS, suffix: str = "") -> list[dict]:
     cores = os.cpu_count() or 1
@@ -196,25 +247,23 @@ def cpu_scenarios(repeats: int, caps: tuple[Optional[float], ...] = (None, 25.0,
     for cap in caps:
         shares, throttled = [], []
         for _ in range(repeats):
-            with ConfinedProcess(QuotaSpec(cpu_percent=cap)) as cp:
-                t0 = time.perf_counter()
-                cp.start([sys.executable, "-c", BUSY.format(d=seconds, n=cores)]).wait(timeout=120)
-                wall = time.perf_counter() - t0
-                st = cp.stats()
-            shares.append(100.0 * st.cpu_time_s / (wall * cores))
-            if st.cpu_throttled is not None:
-                throttled.append(st.cpu_throttled)
+            r = cpu_run(cap, seconds, cores)
+            shares.append(r["share"])
+            if r["throttled"] is not None:
+                throttled.append(r["throttled"])
         m = dist(shares)
         if throttled:
             m["cpu_throttled_median"] = statistics.median(throttled)
         if cap is None:
             out.append(scenario(f"cpu_uncapped_reference{suffix}", "cpu", None,
-                                f"{cores} fils sha256 pendant {seconds} s ; CPU du conteneur / (durée × cœurs)",
+                                f"{cores} fils sha256 pendant {seconds} s ; CPU du conteneur / (durée × cœurs), fenêtre du signal "
+                                f"« go » de l'enfant (début de charge) à « done »",
                                 repeats, m, "témoin sans plafond (pas de seuil)", "reference"))
         else:
             ok = m["median"] <= cap + THRESHOLDS["cpu_tolerance_points"]
             out.append(scenario(f"cpu_cap_{int(cap)}{suffix}", "cpu", {"cpu_percent": cap},
-                                f"{cores} fils sha256 pendant {seconds} s ; CPU du conteneur / (durée × cœurs)",
+                                f"{cores} fils sha256 pendant {seconds} s ; CPU du conteneur / (durée × cœurs), fenêtre du signal "
+                                f"« go » de l'enfant (début de charge) à « done »",
                                 repeats, m, f"médiane ≤ {cap + THRESHOLDS['cpu_tolerance_points']} %",
                                 "pass" if ok else "fail",
                                 f"max observé {m['max']:.1f} % pour un plafond de {cap} %"))
@@ -257,7 +306,7 @@ def ram_scenario(repeats: int) -> dict:
     ok = ok and witness_alive
     m = {"peak_bytes": dist([float(p) for p in peaks]), "allocated_before_stop_bytes": dist([float(r) for r in reached]),
          "outcomes": {o: outcomes.count(o) for o in sorted(set(outcomes))},
-         "parent_alive": True, "sibling_alive": witness_alive}
+         "sibling_alive": witness_alive}
     if ooms:
         m["oom_kill_median"] = statistics.median(ooms)
     return scenario("ram_cap_512mib", "ram", {"ram_bytes": cap},
@@ -842,7 +891,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if "cpu" in only:
         scenarios += cpu_scenarios(a.repeats)
         # caractérisation : même plafond sur une charge plus longue (convergence du plafond)
-        scenarios += cpu_scenarios(max(1, a.repeats // 6), caps=(50.0,), seconds=10.0, suffix="_10s")
+        scenarios += cpu_scenarios(max(1, a.repeats // 6), caps=(25.0, 50.0), seconds=10.0, suffix="_10s")
     if "ram" in only:
         scenarios.append(ram_scenario(a.ram_repeats))
     if "vram" in only:
