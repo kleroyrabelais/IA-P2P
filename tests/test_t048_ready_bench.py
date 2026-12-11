@@ -8,7 +8,8 @@ import os
 import pytest
 
 from bench.m1_common import dump_compact
-from bench.t048_time_to_ready import (NOT_EVALUATED, PacedSource, PurgeRefused, classify_cold, layer_groups,
+from bench.t048_time_to_ready import (NOT_EVALUATED, PacedSource, PurgeRefused, classify_cold, cold_copy_files,
+                                      layer_groups,
                                       main, paced_download, pick_range, purge_standby, range_bytes, range_files,
                                       range_names, read_safetensors_header, summary, unbuffered_read, verdict)
 from p2pinfer.errors import AdmissionError
@@ -159,3 +160,11 @@ def test_cpu_loader_reads_range_bytes_and_probe_split(tmp_path):
     assert v["estimated_s"] == pytest.approx(2.0) and v["verdict"] == "conforme"
     with pytest.raises(ValueError):
         probe_rest_verdict({"bytes": 100, "probe_bytes": 100, "probe_s": 1.0, "total_s": 1.0})
+
+
+def test_cold_copy_holds_every_shard_and_config():
+    shards = [f"model-{i:05d}-of-00004.safetensors" for i in range(1, 5)]
+    files = cold_copy_files(shards[:3], shards)
+    assert files[:4] == shards and "config.json" in files
+    with pytest.raises(ValueError):
+        cold_copy_files(["autre.safetensors"], shards)

@@ -383,6 +383,21 @@ def purge_standby(admin_check: Callable[[], bool] = is_admin,
         raise PurgeRefused(f"E_UNSUPPORTED : NtSetSystemInformation a renvoyé 0x{status & 0xFFFFFFFF:08x}")
 
 
+LOADER_SIDE_FILES = ("config.json",)  # lu par ``load_stage`` (empreinte vérifiée)
+
+
+def cold_copy_files(range_shards: Sequence[str], all_shards: Sequence[str]) -> list[str]:
+    """Fichiers à copier pour qu'un essai GPU charge depuis la copie froide.
+
+    ``load_stage`` ouvre les quatre shards (en-têtes seuls hors plage) et ``config.json`` : la copie doit
+    donc tous les contenir, même si seuls les octets des tenseurs de la plage sont comptés et lus.
+    """
+    missing = set(range_shards) - set(all_shards)
+    if missing:
+        raise ValueError("shard de plage absent de la liste complète")
+    return sorted(set(all_shards)) + list(LOADER_SIDE_FILES)
+
+
 def robocopy_unbuffered(src: Path, dst: Path, files: Sequence[str]) -> float:
     """Copie neuve en E/S non bufferisées (``robocopy /J``) ; renvoie la durée en s."""
     dst.mkdir(parents=True, exist_ok=True)
@@ -889,7 +904,7 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
         def make(i: int, files: list[str]) -> Path:
             dst = base / f"cold_{i}"
             shutil.rmtree(dst, ignore_errors=True)
-            robocopy_unbuffered(src, dst, files)
+            robocopy_unbuffered(src, dst, cold_copy_files(files, sorted(expected)))
             return dst
         return make
 
