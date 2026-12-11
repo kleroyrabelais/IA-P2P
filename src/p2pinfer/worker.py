@@ -35,6 +35,7 @@ jamais le KV. Aucun token ni activation n'est journalisé.
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import os
 import queue
@@ -56,6 +57,7 @@ from p2pinfer.devmodel import verify_partition_weights
 from p2pinfer.engine import BATCH_POLICY, ENGINE_NAME, ENGINE_VERSION, Phase as EnginePhase
 from p2pinfer.engine import TorchReferenceEngine
 from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
+from p2pinfer.host_quota import STOP_STEPS, ConfinedProcess, QuotaSpec, local_stop
 from p2pinfer.manifest import load_manifest, verify_manifest
 from p2pinfer.memory import kv_bytes, kv_bytes_per_token
 from p2pinfer.model import ModelConfig, PartitionSpec, init_state_dict
@@ -576,6 +578,10 @@ class StageWorker:
         self._server: Optional[socket.socket] = None
         self._conn_seq = 0
         self._lock = threading.Lock()
+        self._conns: dict[int, "_Connection"] = {}
+        self._conns_idle = threading.Condition(self._lock)
+        self.draining = False
+        self.drained = threading.Event()
 
     @property
     def is_last(self) -> bool:
@@ -589,6 +595,8 @@ class StageWorker:
                 raise  # une allocation refusée peut n'avoir créé aucune page
 
     def reserve_session(self, session: _StageSession) -> None:
+        if self.draining:
+            raise ProtocolError(ErrorCode.E_NO_CAPACITY, "arrêt local en cours : admissions fermées")
         if self.plan_budget is None:
             self.engine.kv_reserve(session.key, session.max_context)
             return
@@ -631,20 +639,79 @@ class StageWorker:
 
     def _run_conn(self, sock: socket.socket, cid: int) -> None:
         link = Link(sock, self.limits)
+        conn = _Connection(self, link, cid)
         with self._lock:
-            full = self._active >= self.max_connections
-            if not full:
+            refused = ("arrêt local en cours" if self.draining
+                       else "trop de liens amont" if self._active >= self.max_connections else None)
+            if refused is None:
                 self._active += 1
-        if full:  # plafond global : refus explicite avant toute allocation
+                self._conns[cid] = conn
+        if refused is not None:  # plafond global ou arrêt : refus explicite avant toute allocation
             link.settimeout(HANDSHAKE_TIMEOUT_S)
-            link.send_error(ProtocolError(ErrorCode.E_NO_CAPACITY, "trop de liens amont"))
+            link.send_error(ProtocolError(ErrorCode.E_NO_CAPACITY, refused))
             link.close(linger=1.0)
             return
         try:
-            _Connection(self, link, cid).run()
+            conn.run()
         finally:
             with self._lock:
                 self._active -= 1
+                self._conns.pop(cid, None)
+                self._conns_idle.notify_all()
+
+    # -- arrêt local (§5.3) ------------------------------------------------------------------
+
+    def drain(self, timeout_s: float = 10.0,
+              clock: Callable[[], int] = time.perf_counter_ns) -> dict[str, Any]:
+        """Étapes 1 à 3 de l'arrêt local (§5.3) ; l'étape 4 (fin du processus) revient au parent.
+
+        1. fermer les admissions : refus des nouveaux liens et des SESSION_OPEN, écoute fermée ;
+        2. annuler les calculs : forwards interrompus, liens fermés, attente de la fin des fils ;
+        3. libérer les allocations : KV restant, baux du plan, cache de l'allocateur CUDA.
+
+        Le rapport ne contient que des durées, des compteurs et des codes d'erreur.
+        """
+        def close_admissions() -> None:
+            with self._lock:
+                self.draining = True
+            self.close()
+
+        def cancel_compute() -> None:
+            with self._lock:
+                conns = list(self._conns.values())
+            for c in conns:
+                c.abort()
+            deadline = time.monotonic() + timeout_s
+            with self._conns_idle:
+                while self._conns:
+                    left = deadline - time.monotonic()
+                    if left <= 0:
+                        raise ProtocolError(ErrorCode.E_INTERNAL, "liens toujours actifs après le délai")
+                    self._conns_idle.wait(left)
+
+        def release_allocations() -> None:
+            if self.plan_budget is not None:
+                with self.admission_lock:
+                    for lease in self.plan_budget.active_leases():
+                        self.plan_budget.release(lease.lease_id)
+            for sid in list(self.engine._sessions):
+                try:
+                    self.engine.kv_release(sid)
+                except P2PError:
+                    pass  # libérée entre-temps
+            gc.collect()
+            if torch.cuda.is_available() and torch.cuda.is_initialized():
+                torch.cuda.empty_cache()
+            if self.engine.telemetry_report()["kv_reserved_bytes"] != 0:
+                raise ProtocolError(ErrorCode.E_INTERNAL, "KV non libéré")
+
+        report = local_stop({"close_admissions": close_admissions, "cancel_compute": cancel_compute,
+                             "release_allocations": release_allocations}, clock)
+        tel = self.engine.telemetry_report()
+        steps = [st for st in report.to_dict()["steps"] if st["step"] != STOP_STEPS[3]]
+        self.drained.set()
+        return {"complete": all(st["ok"] for st in steps), "steps": steps,
+                "sessions": tel["sessions"], "kv_reserved_bytes": tel["kv_reserved_bytes"]}
 
 
 class _Connection:
@@ -667,6 +734,23 @@ class _Connection:
         self.closing = False
 
     # -- cycle de vie ------------------------------------------------------------------------
+
+    def abort(self) -> None:
+        """Arrêt local : interrompt les forwards et ferme les liens ; ``run`` termine ensuite
+        par ``_shutdown`` (attente du calcul puis libération des sessions)."""
+        self.closing = True
+        if self.down_credit is not None:
+            self.down_credit.kill()
+        with self.lock:
+            active = list(self.sessions.values())
+        for s in active:
+            try:
+                self.w.engine.cancel(s.key)
+            except P2PError:
+                pass  # session déjà libérée par le calcul
+        for link in (self.down, self.up):
+            if link is not None:
+                link.close()
 
     def run(self) -> None:
         self.up.settimeout(HANDSHAKE_TIMEOUT_S)
@@ -1119,13 +1203,27 @@ class _Connection:
 # ---------------------------------------------------------------------------
 
 
+def _read_line(proc: subprocess.Popen, timeout_s: float) -> bytes:
+    box: list[bytes] = []
+    t = threading.Thread(target=lambda: box.append(proc.stdout.readline(1 << 16)), daemon=True)
+    t.start()
+    t.join(timeout_s)
+    return box[0] if box else b""
+
+
 @dataclass
 class WorkerProcess:
     proc: subprocess.Popen
     host: str
     port: int
+    container: Optional[ConfinedProcess] = None   # job / cgroup si des quotas OS sont posés
 
     def stop(self) -> None:
+        if self.container is not None:
+            try:
+                self.container.close()   # tout le conteneur, descendants compris
+            except P2PError:
+                pass
         if self.proc.poll() is None:
             self.proc.kill()
         try:
@@ -1136,12 +1234,66 @@ class WorkerProcess:
             if s is not None:
                 s.close()
 
+    def local_stop(self, timeout_s: float = 30.0,
+                   clock: Callable[[], int] = time.perf_counter_ns) -> dict[str, Any]:
+        """Arrêt local en quatre étapes (§5.3) : drainage par le worker (1-3), puis destruction
+        du processus et de son contexte GPU (4, conteneur entier s'il existe).
+
+        Une absence de réponse au drainage est consignée (``E_INTERNAL``) et la destruction a
+        lieu quand même. Aucune durée n'est promise : les durées mesurées sont renvoyées.
+        """
+        t0 = clock()
+        drained: dict[str, Any] = {}
+        try:
+            self.proc.stdin.write(b"drain\n")
+            self.proc.stdin.flush()
+            line = _read_line(self.proc, timeout_s)
+            msg = json.loads(line) if line else {}
+            if msg.get("event") == "drained":
+                drained = msg
+        except (OSError, ValueError):
+            pass
+        t1 = clock()
+        steps = list(drained.get("steps") or [
+            {"step": s, "ok": False, "duration_ms": 0.0, "error": "E_INTERNAL:no_drain_report"}
+            for s in STOP_STEPS[:3]])
+        error = None
+        try:
+            if self.container is not None:
+                self.container.kill()
+            elif self.proc.poll() is None:
+                self.proc.kill()
+            self.proc.wait(timeout=timeout_s)
+        except (P2PError, subprocess.TimeoutExpired, OSError) as exc:
+            error = exc.code.value if isinstance(exc, P2PError) else f"E_INTERNAL:{type(exc).__name__}"
+        steps.append({"step": STOP_STEPS[3], "ok": error is None and self.proc.poll() is not None,
+                      "duration_ms": (clock() - t1) / 1e6, "error": error})
+        out = {"complete": all(s["ok"] for s in steps) and len(steps) == 4, "steps": steps,
+               "drain_roundtrip_ms": (t1 - t0) / 1e6,
+               "kv_reserved_bytes": drained.get("kv_reserved_bytes")}
+        if self.container is not None:
+            out["container_active_processes"] = self.container.stats().active_processes
+        self.stop()
+        return out
+
 
 def launch_worker(seed: int, start: int, end: int, *, n_layers: Optional[int] = None,
                   next_hop: Optional[tuple[str, int]] = None, credit: int = DEFAULT_CREDIT,
                   threads: int = 1, host: str = LOOPBACK, timeout_s: float = 60.0,
-                  extra_args: Sequence[str] = ()) -> WorkerProcess:
-    """Démarre ``python -m p2pinfer.worker`` et attend la ligne ``ready`` (port éphémère)."""
+                  extra_args: Sequence[str] = (), quota: Optional[QuotaSpec] = None,
+                  cgroup_root: Optional[Path] = None) -> WorkerProcess:
+    """Démarre ``python -m p2pinfer.worker`` et attend la ligne ``ready`` (port éphémère).
+
+    ``quota`` : plafonds CPU / RAM appliqués par l'OS au worker et à ses descendants (Job Object
+    sous Windows, cgroup v2 délégué sous Linux, voir ``p2pinfer.host_quota``). ``None`` :
+    aucun confinement (comportement historique). Le worker de développement tourne sur CPU :
+    un quota VRAM y est refusé (``E_UNSUPPORTED``) plutôt qu'ignoré.
+    """
+    if quota is not None:
+        if not isinstance(quota, QuotaSpec):
+            raise ProtocolError(ErrorCode.E_MALFORMED, "quota doit être un QuotaSpec")
+        if quota.vram_bytes is not None:
+            raise ProtocolError(ErrorCode.E_UNSUPPORTED, "quota VRAM sans objet pour le worker CPU de développement")
     args = [sys.executable, "-m", "p2pinfer.worker", "--seed", str(seed), "--start", str(start),
             "--end", str(end), "--credit", str(credit), "--threads", str(threads), "--host", host,
             "--port", "0", *extra_args]
@@ -1152,17 +1304,23 @@ def launch_worker(seed: int, start: int, end: int, *, n_layers: Optional[int] = 
     env = dict(os.environ)
     src = str(Path(__file__).resolve().parents[1])
     env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
-    proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
-    box: list[bytes] = []
-    t = threading.Thread(target=lambda: box.append(proc.stdout.readline()), daemon=True)
-    t.start()
-    t.join(timeout_s)
-    wp = WorkerProcess(proc, host, 0)
-    if not box or not box[0]:
+    container = None
+    if quota is not None and quota.os_limits:
+        container = ConfinedProcess(quota, cgroup_root=cgroup_root)
+        try:
+            proc = container.start(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+        except BaseException:
+            container.close()
+            raise
+    else:
+        proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
+    line = _read_line(proc, timeout_s)
+    wp = WorkerProcess(proc, host, 0, container)
+    if not line:
         wp.stop()
         raise ProtocolError(ErrorCode.E_INTERNAL, "worker non prêt dans le délai")
     try:
-        msg = json.loads(box[0])
+        msg = json.loads(line)
     except ValueError:
         wp.stop()
         raise ProtocolError(ErrorCode.E_INTERNAL, "ligne de démarrage illisible") from None
@@ -1175,11 +1333,25 @@ def launch_worker(seed: int, start: int, end: int, *, n_layers: Optional[int] = 
     return wp
 
 
-def _watch_stdin() -> None:
-    """Le parent ferme stdin (ou meurt) : le worker s'arrête, pas de processus orphelin."""
+def _watch_stdin(on_drain: Optional[Callable[[], None]] = None,
+                 emit: Optional[Callable[[dict], None]] = None) -> None:
+    """Le parent ferme stdin (ou meurt) : le worker s'arrête, pas de processus orphelin.
+
+    Ligne ``drain`` : étapes 1 à 3 de l'arrêt local (§5.3) puis attente de la destruction par
+    le parent. Toute autre ligne est refusée explicitement (``E_MALFORMED``).
+    """
     try:
-        while sys.stdin.buffer.read(1024):
-            pass
+        while True:
+            line = sys.stdin.buffer.readline(64)
+            if not line:
+                return
+            cmd = line.strip()
+            if not cmd:
+                continue
+            if cmd == b"drain" and on_drain is not None:
+                on_drain()
+            elif emit is not None:
+                emit({"event": "error", "code": ErrorCode.E_MALFORMED.value, "message": "commande inconnue"})
     finally:
         os._exit(0)
 
@@ -1218,9 +1390,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--no-stdin-watch", action="store_true")
     a = ap.parse_args(argv)
 
+    out_lock = threading.Lock()
+
     def emit(obj: dict) -> None:
-        sys.stdout.write(json.dumps(obj) + "\n")
-        sys.stdout.flush()
+        with out_lock:
+            sys.stdout.write(json.dumps(obj) + "\n")
+            sys.stdout.flush()
 
     try:
         check_loopback(a.host)
@@ -1250,9 +1425,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         emit({"event": "error", "code": "E_INTERNAL", "message": type(e).__name__})
         return 2
     if not a.no_stdin_watch:
-        threading.Thread(target=_watch_stdin, daemon=True).start()
+        def on_drain() -> None:
+            emit({"event": "drained", **w.drain()})
+
+        threading.Thread(target=_watch_stdin, args=(on_drain, emit), daemon=True).start()
     emit({"event": "ready", "host": host, "port": port, "partition": [a.start, a.end]})
     w.serve_forever()
+    if w.draining and not a.no_stdin_watch:
+        # étape 4 réservée au parent (fermeture de stdin ou destruction du conteneur)
+        threading.Event().wait()
     return 0
 
 
