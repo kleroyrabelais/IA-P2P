@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://p2pinfer.invalid/schemas/t046-quota-report.schema.json",
+  "title": "Rapport de recette des quotas de l'hôte (T-046, CDC §5.3, §5.5, §16.5-6)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "task", "cdc", "git_commit", "os", "host", "gpu", "mechanisms",
+               "known_limits", "thresholds", "scenarios", "local_stop", "not_evaluated", "commands"],
+  "$defs": {
+    "dist": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "n": {"type": "integer", "minimum": 1},
+        "median": {"type": "number"}, "p95": {"type": "number"}, "iqr": {"type": "number", "minimum": 0},
+        "min": {"type": "number"}, "max": {"type": "number"}
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "resource", "quota", "method", "repeats", "metrics", "threshold", "verdict", "limits_observed"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9_]{1,64}$"},
+        "resource": {"enum": ["cpu", "ram", "vram", "stop"]},
+        "quota": {"type": ["object", "null"]},
+        "method": {"type": "string", "maxLength": 300},
+        "repeats": {"type": "integer", "minimum": 0},
+        "metrics": {"type": "object"},
+        "threshold": {"type": ["string", "null"], "maxLength": 300},
+        "verdict": {"enum": ["pass", "fail", "not_evaluated", "reference"]},
+        "limits_observed": {"type": ["string", "null"], "maxLength": 300},
+        "reason": {"type": "string", "maxLength": 300}
+      },
+      "allOf": [
+        {"if": {"properties": {"verdict": {"const": "not_evaluated"}}},
+         "then": {"required": ["reason"]}}
+      ]
+    }
+  },
+  "properties": {
+    "schema_version": {"const": 1},
+    "task": {"const": "T-046"},
+    "cdc": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "git_commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+    "os": {
+      "type": "object",
+      "required": ["family", "release", "build", "kernel", "wsl"],
+      "properties": {
+        "family": {"enum": ["windows", "linux", "darwin"]},
+        "release": {"type": "string"}, "build": {"type": "string"},
+        "kernel": {"type": ["string", "null"]}, "wsl": {"type": "boolean"},
+        "python": {"type": "string"}
+      }
+    },
+    "host": {
+      "type": "object",
+      "required": ["cpu_model", "logical_cores", "ram_total_bytes"],
+      "properties": {
+        "cpu_model": {"type": ["string", "null"]},
+        "logical_cores": {"type": "integer", "minimum": 1},
+        "ram_total_bytes": {"type": ["integer", "null"], "minimum": 0}
+      }
+    },
+    "gpu": {
+      "type": "object",
+      "required": ["model", "vram_total_bytes", "driver", "cuda", "torch", "display_reserve_bytes"],
+      "properties": {
+        "model": {"type": ["string", "null"]},
+        "vram_total_bytes": {"type": ["integer", "null"]},
+        "driver": {"type": ["string", "null"]},
+        "cuda": {"type": ["string", "null"]},
+        "torch": {"type": ["string", "null"]},
+        "display_reserve_bytes": {"type": ["integer", "null"]}
+      }
+    },
+    "mechanisms": {
+      "type": "object",
+      "required": ["cpu", "ram", "vram", "stop"],
+      "additionalProperties": {"type": ["string", "null"]}
+    },
+    "known_limits": {
+      "type": "object",
+      "required": ["cpu", "ram", "vram", "stop"],
+      "additionalProperties": {"type": "string"}
+    },
+    "thresholds": {"type": "object"},
+    "scenarios": {"type": "array", "items": {"$ref": "#/$defs/scenario"}, "minItems": 1},
+    "local_stop": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["repeats", "steps", "total_ms", "drain_roundtrip_ms", "complete", "orphans", "ports_closed",
+                   "vram_released", "gpu_context_holder"],
+      "properties": {
+        "repeats": {"type": "integer", "minimum": 1},
+        "steps": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["step", "median_ms", "p95_ms", "iqr_ms"],
+            "properties": {
+              "step": {"enum": ["close_admissions", "cancel_compute", "release_allocations", "destroy_gpu_context"]},
+              "median_ms": {"type": "number", "minimum": 0},
+              "p95_ms": {"type": "number", "minimum": 0},
+              "iqr_ms": {"type": "number", "minimum": 0}
+            }
+          }
+        },
+        "total_ms": {"$ref": "#/$defs/dist"},
+        "drain_roundtrip_ms": {"$ref": "#/$defs/dist"},
+        "complete": {"type": "integer", "minimum": 0},
+        "orphans": {"type": "integer", "minimum": 0},
+        "ports_closed": {"type": "integer", "minimum": 0},
+        "vram_released": {"type": ["boolean", "null"]},
+        "gpu_context_holder": {"type": "boolean"}
+      }
+    },
+    "not_evaluated": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["scope", "reason"],
+        "properties": {"scope": {"type": "string"}, "reason": {"type": "string", "maxLength": 300}}
+      }
+    },
+    "commands": {"type": "array", "items": {"type": "string"}, "minItems": 1}
+  }
+}

@@ -1,0 +1,520 @@
+"""T-046 : recette des quotas CPU, RAM, VRAM et de l'arrêt local, par OS (CDC §5.3, §5.5, §16.5-6).
+
+Seuils fixés avant la mesure (voir ``THRESHOLDS``) ; le rapport est un JSON compact (< 50 Ko)
+sans prompt, token ni activation. Un scénario non mesurable ici est publié ``not_evaluated``
+avec sa raison, jamais omis.
+
+Exemples ::
+
+    py bench/t046_quota_recette.py                       # Windows : CPU, RAM, arrêt (sans GPU)
+    py bench/t046_quota_recette.py --gpu                 # + VRAM (b, c) et arrêt avec contexte CUDA
+    systemd-run --user --scope -p Delegate=yes python3 bench/t046_quota_recette.py   # Linux
+
+Le paquet ``p2pinfer`` est pris dans ``src/`` du dépôt. Sous Linux sans torch, seuls CPU, RAM et
+la partie logique de la VRAM sont mesurés (le worker de développement exige torch).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import statistics
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "bench"))
+
+from m1_common import dump_compact  # noqa: E402
+
+from p2pinfer.errors import AdmissionError, ErrorCode, P2PError  # noqa: E402
+from p2pinfer.host_quota import (  # noqa: E402
+    STOP_STEPS, ConfinedProcess, QuotaSpec, VramGuard, capabilities, current_platform, nvidia_smi_probe,
+)
+from p2pinfer.memory import GIB, MIB, display_reserve, host_budget  # noqa: E402
+
+SCHEMA_VERSION = 1
+SECONDS = 2.0
+THRESHOLDS = {
+    "cpu_tolerance_points": 5.0,          # médiane ≤ plafond + 5 points
+    "ram_cap_bytes": 512 * MIB,
+    "ram_step_bytes": 64 * MIB,
+    "ram_peak_tolerance": 0.05,           # Windows : pic du job ≤ plafond × 1,05 (charges hors commit)
+    "vram_probe_period_s": 1.0,
+    "vram_detect_max_periods": 2,         # détection ≤ 2 périodes de sonde (+ durée de la sonde)
+    "vram_free_tolerance_bytes": 128 * MIB,
+}
+
+BUSY = ("import hashlib,threading,time\nb=bytes(1<<20)\n"
+        "def w():\n t=time.monotonic()+{d}\n while time.monotonic()<t: hashlib.sha256(b)\n"
+        "ts=[threading.Thread(target=w) for _ in range({n})]\n[t.start() for t in ts]\n[t.join() for t in ts]\n")
+ALLOC = ("import sys\nxs=[]\ntry:\n for i in range({steps}):\n  b=bytearray({chunk})\n"
+         "  b[::4096]=b'\\x01'*len(range(0,len(b),4096))\n  xs.append(b)\n"
+         "  print(len(xs)*{chunk}, flush=True)\n"
+         "except MemoryError:\n print('memory_error', len(xs)*{chunk}, flush=True)\n sys.exit(3)\n")
+CUDA_HOLDER = ("import sys,time,torch\nx=torch.empty({n},dtype=torch.uint8,device='cuda')\n"
+               "torch.cuda.synchronize()\nprint('held', flush=True)\ntime.sleep(600)\n")
+CUDA_ARENA = ("import sys,torch\nsys.path.insert(0,sys.argv[1])\n"
+              "from p2pinfer.host_quota import cap_torch_allocator\ncap_torch_allocator({cap})\n"
+              "a=torch.empty({inside},dtype=torch.uint8,device='cuda')\n"
+              "try:\n b=torch.empty({beyond},dtype=torch.uint8,device='cuda')\n print('allocated')\n"
+              "except torch.cuda.OutOfMemoryError:\n print('refused')\n"
+              "print('alive', torch.cuda.memory_allocated()<= {cap})\n")
+CUDA_HOG = ("import time,torch\nx=torch.empty({n},dtype=torch.uint8,device='cuda')\n"
+            "torch.cuda.synchronize()\nprint(time.monotonic(), flush=True)\ntime.sleep({hold})\n")
+
+
+# --- utilitaires --------------------------------------------------------------------------------
+
+def dist(xs: list[float]) -> dict[str, float]:
+    if not xs:
+        return {}
+    s = sorted(xs)
+    if len(s) >= 2:
+        q = statistics.quantiles(s, n=20, method="inclusive")
+        q4 = statistics.quantiles(s, n=4, method="inclusive")
+        p95, iqr = q[18], q4[2] - q4[0]
+    else:
+        p95, iqr = s[0], 0.0
+    return {"n": len(s), "median": statistics.median(s), "p95": p95, "iqr": iqr, "min": s[0], "max": s[-1]}
+
+
+def run_text(cmd: list[str], timeout: float = 10.0) -> Optional[str]:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=True).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def is_wsl() -> bool:
+    return "microsoft" in platform.release().lower()
+
+
+def host_info() -> dict[str, Any]:
+    plat = current_platform()
+    cpu, ram = platform.processor() or None, None
+    if plat == "windows":
+        import ctypes
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+                cpu = winreg.QueryValueEx(k, "ProcessorNameString")[0].strip()
+        except OSError:
+            pass
+
+        class MS(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong)] + \
+                       [(n, ctypes.c_ulonglong) for n in ("t", "a", "tp", "ap", "tv", "av", "ae")]
+
+        ms = MS()
+        ms.dwLength = ctypes.sizeof(MS)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(ms)):
+            ram = ms.t
+    elif plat == "linux":
+        try:
+            for line in Path("/proc/cpuinfo").read_text().splitlines():
+                if line.startswith("model name"):
+                    cpu = line.split(":", 1)[1].strip()
+                    break
+            for line in Path("/proc/meminfo").read_text().splitlines():
+                if line.startswith("MemTotal:"):
+                    ram = int(line.split()[1]) * 1024
+        except OSError:
+            pass
+    return {"cpu_model": cpu, "logical_cores": os.cpu_count(), "ram_total_bytes": ram}
+
+
+def os_info() -> dict[str, Any]:
+    plat = current_platform()
+    return {"family": plat, "release": platform.release(), "build": platform.version(),
+            "kernel": platform.release() if plat == "linux" else None, "wsl": is_wsl(),
+            "python": platform.python_version()}
+
+
+def gpu_info() -> dict[str, Any]:
+    """Informations statiques par nvidia-smi (aucun contexte CUDA créé)."""
+    raw = run_text(["nvidia-smi", "-i", "0", "--query-gpu=name,memory.total,driver_version",
+                    "--format=csv,noheader,nounits"])
+    info: dict[str, Any] = {"model": None, "vram_total_bytes": None, "driver": None, "cuda": None,
+                            "torch": None, "display_reserve_bytes": None}
+    if raw:
+        name, total, driver = (v.strip() for v in raw.splitlines()[0].split(","))
+        total_b = int(total) * MIB
+        info.update(model=name, vram_total_bytes=total_b, driver=driver,
+                    display_reserve_bytes=display_reserve(total_b))
+    try:
+        import torch  # import seul : pas d'initialisation CUDA
+
+        info["torch"], info["cuda"] = torch.__version__, torch.version.cuda
+    except ImportError:
+        pass
+    return info
+
+
+def git_commit() -> Optional[str]:
+    return run_text(["git", "-C", str(ROOT), "rev-parse", "HEAD"])
+
+
+def scenario(sid: str, resource: str, quota: Any, method: str, repeats: int, metrics: dict,
+             threshold: Optional[str], verdict: str, limits: Optional[str] = None,
+             reason: Optional[str] = None) -> dict:
+    out = {"id": sid, "resource": resource, "quota": quota, "method": method, "repeats": repeats,
+           "metrics": metrics, "threshold": threshold, "verdict": verdict, "limits_observed": limits}
+    if reason:
+        out["reason"] = reason
+    return out
+
+
+def not_evaluated(sid: str, resource: str, reason: str) -> dict:
+    return scenario(sid, resource, None, "-", 0, {}, None, "not_evaluated", reason=reason)
+
+
+# --- CPU ------------------------------------------------------------------------------------------
+
+def cpu_scenarios(repeats: int, caps: tuple[Optional[float], ...] = (None, 25.0, 50.0),
+                  seconds: float = SECONDS, suffix: str = "") -> list[dict]:
+    cores = os.cpu_count() or 1
+    out = []
+    for cap in caps:
+        shares, throttled = [], []
+        for _ in range(repeats):
+            with ConfinedProcess(QuotaSpec(cpu_percent=cap)) as cp:
+                t0 = time.perf_counter()
+                cp.start([sys.executable, "-c", BUSY.format(d=seconds, n=cores)]).wait(timeout=120)
+                wall = time.perf_counter() - t0
+                st = cp.stats()
+            shares.append(100.0 * st.cpu_time_s / (wall * cores))
+            if st.cpu_throttled is not None:
+                throttled.append(st.cpu_throttled)
+        m = dist(shares)
+        if throttled:
+            m["cpu_throttled_median"] = statistics.median(throttled)
+        if cap is None:
+            out.append(scenario(f"cpu_uncapped_reference{suffix}", "cpu", None,
+                                f"{cores} fils sha256 pendant {seconds} s ; CPU du conteneur / (durée × cœurs)",
+                                repeats, m, "témoin sans plafond (pas de seuil)", "reference"))
+        else:
+            ok = m["median"] <= cap + THRESHOLDS["cpu_tolerance_points"]
+            out.append(scenario(f"cpu_cap_{int(cap)}{suffix}", "cpu", {"cpu_percent": cap},
+                                f"{cores} fils sha256 pendant {seconds} s ; CPU du conteneur / (durée × cœurs)",
+                                repeats, m, f"médiane ≤ {cap + THRESHOLDS['cpu_tolerance_points']} %",
+                                "pass" if ok else "fail",
+                                f"max observé {m['max']:.1f} % pour un plafond de {cap} %"))
+    return out
+
+
+# --- RAM ------------------------------------------------------------------------------------------
+
+def ram_scenario(repeats: int) -> dict:
+    cap, step = THRESHOLDS["ram_cap_bytes"], THRESHOLDS["ram_step_bytes"]
+    plat = current_platform()
+    peaks, reached, outcomes, ooms = [], [], [], []
+    witness = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3600)"])
+    try:
+        for _ in range(repeats):
+            with ConfinedProcess(QuotaSpec(ram_bytes=cap)) as cp:
+                p = cp.start([sys.executable, "-c", ALLOC.format(steps=2 * cap // step, chunk=step)],
+                             stdout=subprocess.PIPE, text=True)
+                out, _ = p.communicate(timeout=120)
+                st = cp.stats()
+            lines = out.split()
+            last = int(lines[-1]) if lines and lines[-1].isdigit() else 0
+            reached.append(last)
+            peaks.append(st.peak_memory_bytes or 0)
+            outcomes.append("memory_error" if p.returncode == 3 else
+                            "oom_killed" if p.returncode in (-9, 137) else f"rc={p.returncode}")
+            if st.oom_kills is not None:
+                ooms.append(st.oom_kills)
+        witness_alive = witness.poll() is None
+    finally:
+        witness.kill()
+        witness.wait()
+    tol = THRESHOLDS["ram_peak_tolerance"]
+    if plat == "windows":
+        ok = all(o == "memory_error" for o in outcomes) and max(peaks) <= cap * (1 + tol)
+        thr = f"échec d'allocation (MemoryError) à chaque répétition et pic du job ≤ plafond × {1 + tol}"
+    else:
+        ok = all(o == "oom_killed" for o in outcomes) and all(k >= 1 for k in ooms) and max(peaks) <= cap
+        thr = "worker tué par l'OOM du cgroup (oom_kill ≥ 1) à chaque répétition et memory.peak ≤ plafond"
+    ok = ok and witness_alive
+    m = {"peak_bytes": dist([float(p) for p in peaks]), "allocated_before_stop_bytes": dist([float(r) for r in reached]),
+         "outcomes": {o: outcomes.count(o) for o in sorted(set(outcomes))},
+         "parent_alive": True, "sibling_alive": witness_alive}
+    if ooms:
+        m["oom_kill_median"] = statistics.median(ooms)
+    return scenario("ram_cap_512mib", "ram", {"ram_bytes": cap},
+                    f"enfant allouant par paliers de {step // MIB} Mio jusqu'à 2 × plafond, pages touchées",
+                    repeats, m, thr, "pass" if ok else "fail",
+                    f"pic max {max(peaks) / MIB:.1f} Mio pour un plafond de {cap // MIB} Mio")
+
+
+# --- VRAM -----------------------------------------------------------------------------------------
+
+def vram_logical_scenarios(gpu: dict) -> list[dict]:
+    """(a) refus avant allocation et (d) réserve d'affichage : sonde nvidia-smi, aucun contexte CUDA."""
+    total = gpu.get("vram_total_bytes")
+    if not total:
+        return [not_evaluated("vram_admission_refusal", "vram", "nvidia-smi indisponible"),
+                not_evaluated("vram_display_reserve", "vram", "nvidia-smi indisponible")]
+    reserve = display_reserve(total)
+    budget = host_budget(total)
+    guard = VramGuard(total, nvidia_smi_probe(0), period_s=THRESHOLDS["vram_probe_period_s"])
+    over_code = None
+    try:
+        guard.admit("t046-over", budget + 1)
+    except AdmissionError as e:
+        over_code = e.code.value
+    inside = guard.admit("t046-inside", budget // 2)
+    second_code = None
+    try:
+        guard.admit("t046-second", budget - budget // 2 + 1)
+    except AdmissionError as e:
+        second_code = e.code.value
+    guard.release(inside.lease_id)
+    ok_a = over_code == second_code == ErrorCode.E_NO_CAPACITY.value
+    a = scenario("vram_admission_refusal", "vram", {"budget_bytes": budget},
+                 "VramGuard : bail > budget puis somme de baux > budget, sans contexte CUDA", 1,
+                 {"over_budget": over_code, "sum_over_budget": second_code, "cuda_context_created": False},
+                 "E_NO_CAPACITY avant toute allocation", "pass" if ok_a else "fail")
+    expected = max(GIB, -(-total // 10))
+    ok_d = reserve == expected and budget == total - reserve
+    d = scenario("vram_display_reserve", "vram", None, "réserve = max(1 Gio, 10 % VRAM totale) ; budget = total − réserve",
+                 1, {"vram_total_bytes": total, "display_reserve_bytes": reserve, "budget_bytes": budget},
+                 "réserve = max(1 Gio, 10 %) exactement", "pass" if ok_d else "fail")
+    return [a, d]
+
+
+def vram_gpu_scenarios(gpu: dict, repeats: int) -> list[dict]:  # pragma: no cover - exige CUDA
+    total = gpu["vram_total_bytes"]
+    src = str(ROOT / "src")
+    # (b) arène bornée
+    outcomes = []
+    for _ in range(repeats):
+        r = subprocess.run([sys.executable, "-c", CUDA_ARENA.format(cap=1 * GIB, inside=512 * MIB, beyond=GIB), src],
+                           capture_output=True, text=True, timeout=300)
+        outcomes.append(" ".join(r.stdout.split()) if r.returncode == 0 else f"rc={r.returncode}")
+    ok_b = all(o == "refused alive True" for o in outcomes)
+    b = scenario("vram_bounded_arena", "vram", {"allocator_cap_bytes": GIB},
+                 "set_per_process_memory_fraction(1 Gio) ; 512 Mio puis 1 Gio de plus", repeats,
+                 {"outcomes": {o: outcomes.count(o) for o in sorted(set(outcomes))}},
+                 "OutOfMemoryError attrapée (refus), processus vivant", "pass" if ok_b else "fail",
+                 "contexte CUDA et workspace cuBLAS hors borne de l'allocateur")
+    # (c) pression externe
+    period = THRESHOLDS["vram_probe_period_s"]
+    reserve = display_reserve(total)
+    latencies, refused, cleared = [], [], []
+    for _ in range(repeats):
+        guard = VramGuard(total, nvidia_smi_probe(0), period_s=period)
+        base = guard.check()
+        if base.pressure:
+            return [b, not_evaluated("vram_external_pressure", "vram",
+                                     "pression déjà présente avant l'essai (VRAM occupée par un autre processus)")]
+        hog_bytes = max(GIB, reserve - (base.external_bytes or 0) + GIB)
+        guard.start()
+        hog = subprocess.Popen([sys.executable, "-c", CUDA_HOG.format(n=hog_bytes, hold=4 * period + 2)],
+                               stdout=subprocess.PIPE, text=True)
+        try:
+            t_alloc = float(hog.stdout.readline())
+            deadline = time.monotonic() + 10 * period
+            while not guard.state.pressure and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if guard.state.pressure and guard.state.since is not None:
+                latencies.append(max(0.0, guard.state.since - t_alloc))
+            try:
+                guard.admit("t046-pressure", MIB)
+                refused.append(False)
+            except AdmissionError as e:
+                refused.append(e.code is ErrorCode.E_NO_CAPACITY)
+        finally:
+            hog.kill()
+            hog.wait()
+            hog.stdout.close()
+        deadline = time.monotonic() + 10 * period
+        while guard.state.pressure and time.monotonic() < deadline:
+            time.sleep(0.05)
+        cleared.append(not guard.state.pressure)
+        guard.stop()
+    limit = THRESHOLDS["vram_detect_max_periods"] * period
+    ok_c = (len(latencies) == repeats and max(latencies) <= limit + 0.5 and all(refused) and all(cleared))
+    c = scenario("vram_external_pressure", "vram", {"probe_period_s": period},
+                 "2e processus CUDA dépassant la réserve ; sonde nvidia-smi", repeats,
+                 {"detect_latency_s": dist(latencies), "admissions_refused": sum(refused),
+                  "pressure_cleared": sum(cleared)},
+                 f"détection ≤ {limit} s (+ 0,5 s de durée de sonde), refus E_NO_CAPACITY, levée après départ",
+                 "pass" if ok_c else "fail")
+    return [b, c]
+
+
+# --- arrêt local ----------------------------------------------------------------------------------
+
+def stop_scenario(repeats: int, use_gpu: bool) -> tuple[dict, Optional[dict]]:
+    try:
+        import torch  # noqa: F401  (le worker de développement exige torch)
+        from p2pinfer.model import ModelConfig
+        from p2pinfer.pipeline_client import PipelineClient, PipelineConfig
+        from p2pinfer.sampling import SamplingParams
+        from p2pinfer.worker import launch_worker
+    except ImportError as e:
+        return (not_evaluated("local_stop", "stop", f"worker indisponible ({e.name} absent)"), None)
+    import socket
+
+    cfg, seed = ModelConfig(), 7
+    quota = QuotaSpec(cpu_percent=50, ram_bytes=4 * GIB)
+    per_step: dict[str, list[float]] = {s: [] for s in STOP_STEPS}
+    totals, roundtrips, complete, orphans, ports_closed, vram_ok = [], [], 0, 0, 0, []
+    free_before = None
+    probe = nvidia_smi_probe(0) if use_gpu else None
+    for _ in range(repeats):
+        wp = launch_worker(seed, 0, cfg.n_layers, quota=quota)
+        holder_pid = None
+        try:
+            if use_gpu:  # pragma: no cover - exige CUDA
+                free_before = probe().free_bytes
+                holder = wp.container._backend.popen(  # même conteneur que le worker
+                    [sys.executable, "-c", CUDA_HOLDER.format(n=GIB)], stdout=subprocess.PIPE, text=True)
+                holder_pid = holder.pid
+                assert holder.stdout.readline().strip() == "held"
+            started, stop_flag = threading.Event(), threading.Event()
+
+            def load() -> None:
+                try:
+                    with PipelineClient(PipelineConfig.for_local_model(cfg, seed, wp.port, timeout_s=20)) as c:
+                        while not stop_flag.is_set():
+                            c.generate([1, 2, 3], 100, SamplingParams(temperature=0.0),
+                                       on_token=lambda i, t: started.set())
+                except P2PError:
+                    pass
+                finally:
+                    started.set()
+
+            th = threading.Thread(target=load, daemon=True)
+            th.start()
+            started.wait(20)
+            rep = wp.local_stop()
+            stop_flag.set()
+            th.join(20)
+        finally:
+            wp.stop()
+        complete += rep["complete"]
+        roundtrips.append(rep["drain_roundtrip_ms"])
+        totals.append(sum(s["duration_ms"] for s in rep["steps"]))
+        for s in rep["steps"]:
+            per_step[s["step"]].append(s["duration_ms"])
+        orphans += int(rep.get("container_active_processes") or 0)
+        try:
+            socket.create_connection((wp.host, wp.port), timeout=1).close()
+        except OSError:
+            ports_closed += 1
+        if use_gpu:  # pragma: no cover - exige CUDA
+            time.sleep(0.5)
+            free_after = probe().free_bytes
+            vram_ok.append(abs(free_after - free_before) <= THRESHOLDS["vram_free_tolerance_bytes"])
+    steps = [{"step": s, **{k: v for k, v in dist(per_step[s]).items() if k in ("median", "p95", "iqr")}}
+             for s in STOP_STEPS]
+    steps = [{"step": s["step"], "median_ms": s["median"], "p95_ms": s["p95"], "iqr_ms": s["iqr"]} for s in steps]
+    vram_released: Any = all(vram_ok) if use_gpu else None
+    local = {"repeats": repeats, "steps": steps, "total_ms": dist(totals), "drain_roundtrip_ms": dist(roundtrips),
+             "complete": complete, "orphans": orphans, "ports_closed": ports_closed,
+             "vram_released": vram_released,
+             "gpu_context_holder": bool(use_gpu)}
+    ok = complete == repeats and orphans == 0 and ports_closed == repeats and vram_released in (True, None)
+    sc = scenario("local_stop", "stop", quota.to_dict(),
+                  "worker de dev sous quota en génération continue ; drain (1-3) puis destruction du conteneur (4)",
+                  repeats, {"total_ms": dist(totals), "complete": complete, "orphans": orphans,
+                            "ports_closed": ports_closed},
+                  "4 étapes complètes, 0 orphelin, port fermé à chaque répétition ; distribution publiée (aucune "
+                  "promesse de durée)", "pass" if ok else "fail",
+                  None if use_gpu else "sans détenteur de contexte CUDA (GPU réservé à un autre banc)")
+    return sc, local
+
+
+# --- rapport --------------------------------------------------------------------------------------
+
+def label(osd: dict, gpu: dict) -> str:
+    fam = osd["family"]
+    if fam == "windows":
+        fam += osd["release"]
+    elif osd["wsl"]:
+        fam += "-wsl2"
+    g = (gpu.get("model") or "nogpu").lower().replace("nvidia", "").replace("geforce", "").replace(" ", "")
+    return f"{fam}_{g}"
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--repeats", type=int, default=30)
+    ap.add_argument("--ram-repeats", type=int, default=10)
+    ap.add_argument("--gpu-repeats", type=int, default=10)
+    ap.add_argument("--only", default="cpu,ram,vram,stop")
+    ap.add_argument("--gpu", action="store_true", help="scénarios qui chargent le GPU (VRAM b, c ; arrêt CUDA)")
+    ap.add_argument("--out", default=None)
+    a = ap.parse_args(argv)
+    if not 1 <= a.repeats <= 1000:
+        ap.error("--repeats hors de [1, 1000]")
+    only = set(a.only.split(","))
+    osd, gpu = os_info(), gpu_info()
+    plat = osd["family"]
+    caps = capabilities(plat)
+    scenarios: list[dict] = []
+    not_eval: list[dict] = []
+    local = None
+    if "cpu" in only:
+        scenarios += cpu_scenarios(a.repeats)
+        # caractérisation : même plafond sur une charge plus longue (convergence du plafond)
+        scenarios += cpu_scenarios(max(1, a.repeats // 6), caps=(50.0,), seconds=10.0, suffix="_10s")
+    if "ram" in only:
+        scenarios.append(ram_scenario(a.ram_repeats))
+    if "vram" in only:
+        scenarios += vram_logical_scenarios(gpu)
+        if a.gpu and gpu.get("model") and gpu.get("torch"):
+            scenarios += vram_gpu_scenarios(gpu, a.gpu_repeats)
+        else:
+            why = ("GPU réservé à un banc parallèle : relancer avec --gpu" if gpu.get("torch")
+                   else "torch absent de cet environnement")
+            scenarios += [not_evaluated("vram_bounded_arena", "vram", why),
+                          not_evaluated("vram_external_pressure", "vram", why)]
+    if "stop" in only:
+        sc, local = stop_scenario(a.repeats, a.gpu and bool(gpu.get("torch")))
+        scenarios.append(sc)
+    if not a.gpu:
+        not_eval.append({"scope": "local_stop.vram_released", "reason": "sans --gpu : pas de contexte CUDA détenu"})
+    not_eval += [
+        {"scope": "linux_native", "reason": "Ubuntu LTS natif (ADR-0005) non disponible ; WSL2 a un GPU paravirtualisé "
+                                            "(dxgkrnl) et une gestion mémoire/OOM différente"},
+        {"scope": "windows_other_versions", "reason": "seul Windows 11 (build de ce banc) mesuré"},
+        {"scope": "macos", "reason": "hors périmètre CUDA"},
+        {"scope": "network_quota", "reason": "§16.5-6 : hors libellé de T-046 (pacer applicatif à recetter à part)"},
+        {"scope": "temperature_quota", "reason": "§16.5-6 : hors libellé de T-046 (gouverneur §5.4 non implémenté)"},
+    ]
+    if plat == "linux" and osd["wsl"]:
+        not_eval.append({"scope": "linux_vram_stop_on_wsl", "reason": "résultats WSL2 : ne valent pas recette Linux native"})
+    cmd = " ".join(["py" if plat == "windows" else "python3", "bench/t046_quota_recette.py", *(argv or sys.argv[1:])])
+    if plat == "linux":
+        cmd = "systemd-run --user --scope -p Delegate=yes " + cmd
+    report = {
+        "schema_version": SCHEMA_VERSION, "task": "T-046", "cdc": ["v8 §5.3", "§5.5", "§16.5-6"],
+        "git_commit": git_commit(), "os": osd, "host": host_info(), "gpu": gpu,
+        "mechanisms": {r: caps[r]["mechanism"] for r in ("cpu", "ram", "vram", "stop")},
+        "known_limits": {r: caps[r]["limit"] for r in ("cpu", "ram", "vram", "stop")},
+        "thresholds": THRESHOLDS,
+        "scenarios": scenarios, "local_stop": local, "not_evaluated": not_eval, "commands": [cmd],
+    }
+    text = dump_compact(report)
+    out = Path(a.out) if a.out else ROOT / "bench" / "results" / f"t046_quotas_{label(osd, gpu)}.json"
+    out.write_text(text + "\n", encoding="utf-8")
+    verdicts = {s["id"]: s["verdict"] for s in scenarios}
+    print(json.dumps({"out": str(out.relative_to(ROOT)) if out.is_relative_to(ROOT) else str(out),
+                      "bytes": len(text.encode()), "verdicts": verdicts}, ensure_ascii=False))
+    return 0 if all(v != "fail" for v in verdicts.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

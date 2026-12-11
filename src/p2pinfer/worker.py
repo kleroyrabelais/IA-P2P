@@ -700,7 +700,7 @@ class StageWorker:
                 except P2PError:
                     pass  # libérée entre-temps
             gc.collect()
-            if torch.cuda.is_available() and torch.cuda.is_initialized():
+            if torch.cuda.is_initialized():  # sans contexte CUDA : rien à rendre, aucun appel pilote
                 torch.cuda.empty_cache()
             if self.engine.telemetry_report()["kv_reserved_bytes"] != 0:
                 raise ProtocolError(ErrorCode.E_INTERNAL, "KV non libéré")
