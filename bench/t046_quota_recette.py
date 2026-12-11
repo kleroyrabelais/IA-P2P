@@ -612,8 +612,6 @@ def m1_admission_trials(wp, repeats: int) -> dict[str, Any]:  # pragma: no cover
 
 def m1_pressure_trials(wp, repeats: int) -> dict[str, Any]:  # pragma: no cover - exige CUDA + M1
     """(c) VRAM externe au-delà de la réserve : refus pour pression, puis admission rétablie."""
-    import torch
-
     import t046_vram_worker as vw
     cfg = vw.client_config(wp.port)
     hog_bytes = display_reserve(nvidia_smi_probe(0)().total_bytes) + GIB
@@ -624,18 +622,26 @@ def m1_pressure_trials(wp, repeats: int) -> dict[str, Any]:  # pragma: no cover 
         if kind is not None:
             errors.append(kind)
             continue
-        hog = torch.empty(hog_bytes, dtype=torch.uint8, device="cuda")
-        torch.cuda.synchronize()
-        t0 = time.monotonic()
+        # Processus externe : le banc ne garde aucun contexte CUDA (il compterait comme externe).
+        hog = subprocess.Popen([sys.executable, "-c", CUDA_HOG.format(n=hog_bytes, hold=60)],
+                               stdout=subprocess.PIPE, text=True)
+        try:
+            t0 = float(hog.stdout.readline())       # monotonic système (QPC) : comparable entre processus
+        except ValueError:
+            hog.kill()
+            hog.wait()
+            hog.stdout.close()
+            errors.append("hog_failed")
+            continue
         kind = try_open_kind(cfg, 8)
         while kind is None and time.monotonic() - t0 < 10 * THRESHOLDS["vram_probe_period_s"]:
             time.sleep(0.05)
             kind = try_open_kind(cfg, 8)
         latencies.append(time.monotonic() - t0)
         refused.append(kind)
-        del hog
-        torch.cuda.empty_cache()
-        torch.cuda.synchronize()
+        hog.kill()
+        hog.wait()
+        hog.stdout.close()
         t1 = time.monotonic()
         kind = try_open_kind(cfg, 8)
         while kind is not None and time.monotonic() - t1 < 10.0:
