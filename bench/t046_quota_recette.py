@@ -542,7 +542,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         {"scope": "macos", "reason": "hors périmètre CUDA"},
         {"scope": "network_quota", "reason": "§16.5-6 : hors libellé de T-046 (pacer applicatif à recetter à part)"},
         {"scope": "temperature_quota", "reason": "§16.5-6 : hors libellé de T-046 (gouverneur §5.4 non implémenté)"},
-        {"scope": "vram_quota_worker_integration", "reason": "quota VRAM non intégré au worker : VramGuard et la borne d'allocateur ne sont branchés à aucun worker (launch_worker refuse vram_bytes, E_UNSUPPORTED) ; VRAM (b) mesurée par un script torch dédié, (c) par VramGuard dans le processus du banc"},
+        {"scope": "vram_quota_worker_integration", "reason": "ce banc mesure VRAM (b) par un script torch dédié et (c) par VramGuard dans son propre processus ; l'arène bornée d'un worker CUDA Qwen M1 lancé par launch_worker est recettée par bench/t046_vram_worker.py"},
         {"scope": "local_stop_real_cuda_worker", "reason": "arrêt mesuré sur le worker de dev CPU avec un détenteur CUDA minimal, pas sur un worker CUDA portant des poids M1"},
     ]
     if plat == "linux" and osd["wsl"]:

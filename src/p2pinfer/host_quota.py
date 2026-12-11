@@ -43,6 +43,9 @@ CGROUP_CPU_PERIOD_US = 100_000
 CGROUP_CPU_MIN_QUOTA_US = 1_000   # minimum noyau de cpu.max
 DEFAULT_PROBE_PERIOD_S = 1.0      # télémétrie à 1 s (§5.4)
 DEFAULT_HYSTERESIS_BYTES = 256 * MIB
+# Contexte CUDA + workspace cuBLAS imputés au commit du job sous WDDM : 0,58 Go mesurés pour un
+# contexte nu (bench/results/t046_quotas_windows11_rtx5090.json), arrondis avec marge à 1 Gio.
+CUDA_CONTEXT_MARGIN_BYTES = 1024 * MIB
 
 SUPPORTED_PLATFORMS = ("windows", "linux")
 
@@ -194,6 +197,30 @@ def capabilities(platform: Optional[str] = None) -> dict[str, dict[str, Any]]:
         return {r: {"enforced": False, "mechanism": None, "limit": f"OS {plat!r} non pris en charge"}
                 for r in ("cpu", "ram", "vram", "stop")}
     return {r: dict(v) for r, v in caps.items()}
+
+
+def check_ram_covers_vram(quota: QuotaSpec, host_ram_bytes: int, platform: Optional[str] = None,
+                          context_margin_bytes: int = CUDA_CONTEXT_MARGIN_BYTES) -> Optional[int]:
+    """Windows (WDDM) : la VRAM du processus est imputée 1:1 au commit du Job Object (mesuré,
+    ``docs/quotas.md``). Un plafond RAM qui ne couvre pas RAM hôte + arène VRAM + contexte CUDA
+    ferait échouer le worker en cours de chargement : refus explicite (``E_LIMIT``) avant lancement.
+
+    Renvoie le plancher exigé, ou ``None`` si la règle ne s'applique pas (pas de VRAM ou de RAM
+    plafonnées, ou OS où la VRAM n'est pas imputée au plafond RAM).
+    """
+    host = _opt_bytes("host_ram_bytes", host_ram_bytes, 0)
+    margin = _opt_bytes("context_margin_bytes", context_margin_bytes, 0)
+    assert host is not None and margin is not None
+    if quota.vram_bytes is None or quota.ram_bytes is None:
+        return None
+    if (platform or current_platform()) != "windows":
+        return None
+    need = host + quota.vram_bytes + margin
+    if quota.ram_bytes < need:
+        raise _err(ErrorCode.E_LIMIT,
+                   f"ram_bytes={quota.ram_bytes} < RAM hôte {host} + VRAM {quota.vram_bytes} + contexte CUDA "
+                   f"{margin} = {need} (sous WDDM la VRAM est imputée au plafond RAM du job)")
+    return need
 
 
 def check_supported(quota: QuotaSpec, platform: Optional[str] = None) -> None:

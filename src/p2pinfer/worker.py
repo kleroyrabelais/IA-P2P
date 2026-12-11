@@ -57,7 +57,7 @@ from p2pinfer.devmodel import verify_partition_weights
 from p2pinfer.engine import BATCH_POLICY, ENGINE_NAME, ENGINE_VERSION, Phase as EnginePhase
 from p2pinfer.engine import TorchReferenceEngine
 from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
-from p2pinfer.host_quota import STOP_STEPS, ConfinedProcess, QuotaSpec, local_stop
+from p2pinfer.host_quota import STOP_STEPS, ConfinedProcess, QuotaSpec, check_ram_covers_vram, local_stop
 from p2pinfer.manifest import load_manifest, verify_manifest
 from p2pinfer.memory import kv_bytes, kv_bytes_per_token
 from p2pinfer.model import ModelConfig, PartitionSpec, init_state_dict
@@ -518,7 +518,9 @@ class StageWorker:
                  kv_budget_bytes: Optional[int] = DEFAULT_KV_BUDGET_BYTES,
                  plan_context: Optional[int] = None, plan_concurrency: int = 1,
                  max_connections: int = MAX_CONNECTIONS,
-                 qwen_folder: Optional[Path] = None) -> None:
+                 qwen_folder: Optional[Path] = None, vram_bytes: Optional[int] = None) -> None:
+        if vram_bytes is not None and qwen_folder is None:
+            raise ProtocolError(ErrorCode.E_UNSUPPORTED, "quota VRAM sans objet pour le worker CPU de développement")
         cfg.validate()
         spec = PartitionSpec(start, end, has_embedding=start == 0, has_head=end == cfg.n_layers)
         spec.validate(cfg)
@@ -537,13 +539,17 @@ class StageWorker:
         self.cfg, self.spec, self.next_hop = cfg, spec, next_hop
         self.credit, self.timeout_s, self.limits = credit, timeout_s, limits
         self.budget_factory = budget_factory or SessionBudget
+        self.vram = None   # arène VRAM bornée (quota T-046), worker CUDA seulement
         torch.set_num_threads(threads)
         torch.use_deterministic_algorithms(True)
         if qwen_folder is not None:
             from p2pinfer.qwen_m1 import FINGERPRINT, PROFILE, QwenM1Config, QwenM1Engine
             if cfg != QwenM1Config() or any(x is not None for x in (manifest, trusted_keys, weights)) or revoked_ids:
                 raise ProtocolError(ErrorCode.E_UNSUPPORTED, "M1 exige son profil local épinglé, sans surcharge")
+            self.vram = None if vram_bytes is None else _m1_arena(vram_bytes, start, end)  # avant les poids
             self.engine = QwenM1Engine(qwen_folder, start, end, kv_budget_bytes)
+            if self.vram is not None:
+                self.engine = _bind_m1_arena(self.vram, self.engine, end - start)
             self.fingerprint, self.manifest = FINGERPRINT, PROFILE
             self.numeric_class = self.engine.numerical_class()
         else:
@@ -720,6 +726,18 @@ class StageWorker:
                        kv_state_error=_drain_error(exc))
         self.drained.set()
         return out
+
+
+def _m1_arena(vram_bytes: int, start: int, end: int):  # pragma: no cover - exige CUDA
+    from p2pinfer.vram_arena import VramArena
+    arena = VramArena.for_m1_cuda(vram_bytes, start, end)
+    arena.apply()
+    return arena
+
+
+def _bind_m1_arena(arena, engine, layers: int):
+    from p2pinfer.vram_arena import m1_kv_bytes
+    return arena.bind(engine, lambda ctx: m1_kv_bytes(layers, ctx))
 
 
 def _drain_error(exc: BaseException) -> str:
@@ -1252,6 +1270,7 @@ class WorkerProcess:
     host: str
     port: int
     container: Optional[ConfinedProcess] = None   # job / cgroup si des quotas OS sont posés
+    ready: dict = field(default_factory=dict)      # ligne ready (dont l'arène VRAM s'il y en a une)
 
     def stop(self) -> None:
         if self.container is not None:
@@ -1321,17 +1340,25 @@ def launch_worker(seed: int, start: int, end: int, *, n_layers: Optional[int] = 
 
     ``quota`` : plafonds CPU / RAM appliqués par l'OS au worker et à ses descendants (Job Object
     sous Windows, cgroup v2 délégué sous Linux, voir ``p2pinfer.host_quota``). ``None`` :
-    aucun confinement (comportement historique). Le worker de développement tourne sur CPU :
-    un quota VRAM y est refusé (``E_UNSUPPORTED``) plutôt qu'ignoré.
+    aucun confinement (comportement historique). ``quota.vram_bytes`` : arène VRAM du worker
+    CUDA (``--qwen-m1`` dans ``extra_args``), voir ``p2pinfer.vram_arena`` ; refusé
+    (``E_UNSUPPORTED``) pour le worker CPU de développement. Sous Windows, ``ram_bytes`` doit
+    couvrir RAM hôte + VRAM + contexte CUDA (imputation WDDM), sinon ``E_LIMIT``.
     """
+    vram_args: list[str] = []
     if quota is not None:
         if not isinstance(quota, QuotaSpec):
             raise ProtocolError(ErrorCode.E_MALFORMED, "quota doit être un QuotaSpec")
         if quota.vram_bytes is not None:
-            raise ProtocolError(ErrorCode.E_UNSUPPORTED, "quota VRAM sans objet pour le worker CPU de développement")
+            if "--qwen-m1" not in extra_args:
+                raise ProtocolError(ErrorCode.E_UNSUPPORTED,
+                                    "quota VRAM sans objet pour le worker CPU de développement")
+            from p2pinfer.vram_arena import M1_WORKER_HOST_RAM_BYTES
+            check_ram_covers_vram(quota, M1_WORKER_HOST_RAM_BYTES)
+            vram_args = ["--vram-bytes", str(quota.vram_bytes)]
     args = [sys.executable, "-m", "p2pinfer.worker", "--seed", str(seed), "--start", str(start),
             "--end", str(end), "--credit", str(credit), "--threads", str(threads), "--host", host,
-            "--port", "0", *extra_args]
+            "--port", "0", *extra_args, *vram_args]
     if n_layers is not None:
         args += ["--n-layers", str(n_layers)]
     if next_hop is not None:
@@ -1365,6 +1392,7 @@ def launch_worker(seed: int, start: int, end: int, *, n_layers: Optional[int] = 
         raise P2PError(ErrorCode(code) if code in ErrorCode.__members__ else ErrorCode.E_INTERNAL,
                        f"worker refusé: {msg.get('message', '')}")
     wp.host, wp.port = msg["host"], int(msg["port"])
+    wp.ready = msg
     return wp
 
 
@@ -1422,6 +1450,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--manifest", default=None, help="manifeste signé (JSON) ; défaut : manifeste de dev")
     ap.add_argument("--trusted-keys", default=None, help="JSON {key_id: clé publique Ed25519 hex}")
     ap.add_argument("--qwen-m1", type=Path, help="dossier Qwen T-024, profil BF16 CUDA local épinglé")
+    ap.add_argument("--vram-bytes", type=int, help="arène VRAM du worker CUDA (quota T-046)")
     ap.add_argument("--no-stdin-watch", action="store_true")
     a = ap.parse_args(argv)
 
@@ -1451,7 +1480,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         keys = _load_trusted_keys(Path(a.trusted_keys)) if a.trusted_keys else None
         w = StageWorker(cfg, a.seed, a.start, a.end, next_hop=nxt, credit=a.credit, threads=a.threads,
                         manifest=manifest, trusted_keys=keys, plan_context=a.plan_context,
-                        plan_concurrency=a.plan_concurrency, qwen_folder=a.qwen_m1)
+                        plan_concurrency=a.plan_concurrency, qwen_folder=a.qwen_m1,
+                        vram_bytes=a.vram_bytes)
         host, port = w.bind(a.host, a.port)
     except P2PError as e:
         emit({"event": "error", "code": e.code.value, "message": str(e)[:_ERR_MSG_MAX]})
@@ -1468,7 +1498,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             emit({"event": "drained", **report})
 
         threading.Thread(target=_watch_stdin, args=(on_drain, emit), daemon=True).start()
-    emit({"event": "ready", "host": host, "port": port, "partition": [a.start, a.end]})
+    emit({"event": "ready", "host": host, "port": port, "partition": [a.start, a.end],
+          **({"vram": w.vram.report()} if w.vram is not None else {})})
     w.serve_forever()
     if w.draining and not a.no_stdin_watch:
         # étape 4 réservée au parent (fermeture de stdin ou destruction du conteneur)
