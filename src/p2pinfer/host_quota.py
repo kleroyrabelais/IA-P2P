@@ -5,8 +5,9 @@ Un quota n'existe que si son application et ses limites sont documentées (§5.5
 (§0.4) : un quota demandé mais non applicable sur l'OS courant lève ``E_UNSUPPORTED``.
 
 * **Windows** : Job Object (ctypes, sans dépendance). Plafond de mémoire engagée du job
-  (``JOB_OBJECT_LIMIT_JOB_MEMORY``), plafond CPU dur (``JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP``),
-  ``KILL_ON_JOB_CLOSE``. Le processus est créé suspendu, rattaché au job puis repris : aucun
+  (``JOB_OBJECT_LIMIT_JOB_MEMORY``), plafond CPU dur (``JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP``)
+  complété d'une affinité du job sur ``ceil(% × cœurs)`` processeurs logiques (voir
+  :func:`windows_cpu_affinity`), ``KILL_ON_JOB_CLOSE``. Le processus est créé suspendu, rattaché au job puis repris : aucun
   code ne s'exécute hors du job.
 * **Linux** : sous-cgroup v2 d'un cgroup délégué (``systemd-run --user --scope -p Delegate=yes``).
   ``memory.max``, ``memory.swap.max = 0``, ``memory.oom.group = 1``, ``cpu.max`` ; le PID est
@@ -125,6 +126,51 @@ def windows_cpu_rate(cpu_percent: float) -> int:
     return max(1, min(10_000, round(pct * 100)))
 
 
+WINDOWS_AFFINITY_MAX_CORES = 64  # un masque d'affinité de job ne couvre qu'un groupe de processeurs
+
+
+def windows_cpu_affinity(cpu_percent: float, logical_cores: int,
+                         core_masks: Sequence[int] = ()) -> Optional[int]:
+    """Masque d'affinité du job pour un plafond CPU Windows, ou ``None`` si inutile.
+
+    Le plafond dur seul (``CPU_RATE_CONTROL_HARD_CAP``) alterne des phases à 100 % et des phases
+    bloquées d'environ 0,3 s chacune (mesuré, voir ``docs/quotas.md``) : sur une fenêtre de 2 s,
+    la part dépasse le plafond de plusieurs points. Restreindre le job à ``k = ceil(% × cœurs / 100)``
+    processeurs logiques borne la part instantanée à ``k / cœurs`` ; le plafond dur reste actif pour
+    la fraction au-dessus. ``None`` quand ``k`` couvre tous les cœurs. ``core_masks`` (un masque par
+    cœur physique) sert à prendre un processeur logique par cœur avant les jumeaux SMT, en partant
+    des cœurs les plus hauts (le processeur 0 reçoit davantage d'interruptions) ; une topologie
+    absente ou incohérente revient à un processeur par cœur. Au-delà de 64 processeurs logiques
+    (plusieurs groupes), refus explicite ``E_UNSUPPORTED`` : l'appelant ne doit pas confondre ce cas
+    avec « affinité inutile ».
+    """
+    pct = _opt_percent(cpu_percent)
+    assert pct is not None
+    if isinstance(logical_cores, bool) or not isinstance(logical_cores, int) or logical_cores < 1:
+        raise _err(ErrorCode.E_LIMIT, "nombre de cœurs logiques invalide")
+    k = max(1, math.ceil(round(pct * logical_cores / 100, 9)))
+    if k >= logical_cores:
+        return None
+    if logical_cores > WINDOWS_AFFINITY_MAX_CORES:
+        raise _err(ErrorCode.E_UNSUPPORTED, f"affinité de job limitée à {WINDOWS_AFFINITY_MAX_CORES} "
+                                            f"processeurs logiques ({logical_cores} présents)")
+    full = (1 << logical_cores) - 1
+    masks = [m for m in core_masks if isinstance(m, int) and not isinstance(m, bool) and m > 0]
+    union, disjoint = 0, True
+    for m in masks:
+        disjoint &= not (union & m)
+        union |= m
+    if not masks or not disjoint or union != full:
+        masks = [1 << i for i in range(logical_cores)]
+    cores = [[b for b in range(logical_cores) if m >> b & 1] for m in sorted(masks, key=lambda m: -m)]
+    picked: list[int] = []
+    depth = 0
+    while len(picked) < k:
+        picked += [bits[depth] for bits in cores if depth < len(bits)][:k - len(picked)]
+        depth += 1
+    return sum(1 << b for b in picked)
+
+
 def cgroup_cpu_max(cpu_percent: float, logical_cores: int,
                    period_us: int = CGROUP_CPU_PERIOD_US) -> str:
     """Valeur de ``cpu.max`` (``quota période``) pour une part de la machine entière."""
@@ -152,9 +198,11 @@ def cgroup_cpu_max(cpu_percent: float, logical_cores: int,
 
 _CAPS: dict[str, dict[str, dict[str, Any]]] = {
     "windows": {
-        "cpu": {"enforced": True, "mechanism": "job_object_cpu_rate_hard_cap",
-                "limit": "Contrôle par job, pas de garantie de latence ; la granularité du plafond "
-                         "est l'intervalle d'ordonnancement du noyau, des pics courts dépassent le plafond."},
+        "cpu": {"enforced": True, "mechanism": "job_object_cpu_rate_hard_cap+affinity",
+                "limit": "Contrôle par job, pas de garantie de latence. Le plafond dur seul alterne des "
+                         "phases à 100 % et bloquées (≈ 0,3 s) ; l'affinité du job sur ceil(% × cœurs) "
+                         "processeurs logiques borne la part instantanée à k / cœurs (dépassement "
+                         "< 100 / cœurs points). Plus de 64 processeurs logiques : E_UNSUPPORTED."},
         "ram": {"enforced": True, "mechanism": "job_object_job_memory",
                 "limit": "Plafonne la mémoire engagée (commit) du job : l'allocation échoue "
                          "(MemoryError) au lieu d'un arrêt ; sous WDDM la VRAM allouée par le processus "
@@ -341,6 +389,10 @@ if sys.platform == "win32":  # pragma: no cover - dépend de l'OS
     class _CPU_RATE(ctypes.Structure):
         _fields_ = [("ControlFlags", wintypes.DWORD), ("CpuRate", wintypes.DWORD)]
 
+    class _LOGICAL_PROCESSOR_INFO(ctypes.Structure):  # SYSTEM_LOGICAL_PROCESSOR_INFORMATION
+        _fields_ = [("ProcessorMask", ctypes.c_size_t), ("Relationship", ctypes.c_int),
+                    ("Reserved", ctypes.c_ulonglong * 2)]
+
     class _BASIC_ACCOUNTING(ctypes.Structure):
         _fields_ = [("TotalUserTime", ctypes.c_int64), ("TotalKernelTime", ctypes.c_int64),
                     ("ThisPeriodTotalUserTime", ctypes.c_int64), ("ThisPeriodTotalKernelTime", ctypes.c_int64),
@@ -358,6 +410,8 @@ if sys.platform == "win32":  # pragma: no cover - dépend de l'OS
     _k32.AssignProcessToJobObject.restype = wintypes.BOOL
     _k32.TerminateJobObject.argtypes = [wintypes.HANDLE, wintypes.UINT]
     _k32.TerminateJobObject.restype = wintypes.BOOL
+    _k32.GetLogicalProcessorInformation.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+    _k32.GetLogicalProcessorInformation.restype = wintypes.BOOL
     _k32.CloseHandle.argtypes = [wintypes.HANDLE]
     _k32.CloseHandle.restype = wintypes.BOOL
     _ntdll.NtResumeProcess.argtypes = [wintypes.HANDLE]
@@ -366,6 +420,7 @@ if sys.platform == "win32":  # pragma: no cover - dépend de l'OS
 JOB_INFO_BASIC_ACCOUNTING = 1
 JOB_INFO_EXTENDED_LIMIT = 9
 JOB_INFO_CPU_RATE = 15
+JOB_LIMIT_AFFINITY = 0x10
 JOB_LIMIT_JOB_MEMORY = 0x200
 JOB_LIMIT_DIE_ON_UNHANDLED_EXCEPTION = 0x400
 JOB_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
@@ -375,12 +430,30 @@ CREATE_SUSPENDED = 0x4
 _TICKS_PER_S = 10_000_000  # unités de 100 ns
 
 
+def windows_core_masks() -> list[int]:  # pragma: no cover - Windows
+    """Un masque par cœur physique (``RelationProcessorCore``) ; ``[]`` si la requête échoue."""
+    need = wintypes.DWORD(0)
+    _k32.GetLogicalProcessorInformation(None, ctypes.byref(need))
+    if not 0 < need.value <= 1 << 20:
+        return []
+    n = need.value // ctypes.sizeof(_LOGICAL_PROCESSOR_INFO)
+    buf = (_LOGICAL_PROCESSOR_INFO * n)()
+    if not _k32.GetLogicalProcessorInformation(buf, ctypes.byref(need)):
+        return []
+    return [int(e.ProcessorMask) for e in buf[:need.value // ctypes.sizeof(_LOGICAL_PROCESSOR_INFO)]
+            if e.Relationship == 0]
+
+
 class _WindowsJob:  # pragma: no cover - exercé par les tests Windows
-    mechanisms = {"cpu": "job_object_cpu_rate_hard_cap", "ram": "job_object_job_memory",
-                  "stop": "terminate_job_object"}
+    cpu_affinity = True  # False : plafond dur seul (comparaison de la recette T-046 uniquement)
 
     def __init__(self, quota: QuotaSpec) -> None:
         self.quota = quota
+        self.mechanisms = {"cpu": "job_object_cpu_rate_hard_cap", "ram": "job_object_job_memory",
+                           "stop": "terminate_job_object"}
+        affinity = None
+        if quota.cpu_percent is not None and self.cpu_affinity:
+            affinity = windows_cpu_affinity(quota.cpu_percent, os.cpu_count() or 1, windows_core_masks())
         h = _k32.CreateJobObjectW(None, None)
         if not h:
             raise _err(ErrorCode.E_INTERNAL, f"CreateJobObjectW: {ctypes.get_last_error()}")
@@ -391,6 +464,10 @@ class _WindowsJob:  # pragma: no cover - exercé par les tests Windows
             if quota.ram_bytes is not None:
                 flags |= JOB_LIMIT_JOB_MEMORY
                 ext.JobMemoryLimit = quota.ram_bytes
+            if affinity is not None:
+                flags |= JOB_LIMIT_AFFINITY
+                ext.BasicLimitInformation.Affinity = affinity
+                self.mechanisms["cpu"] = "job_object_cpu_rate_hard_cap+affinity"
             ext.BasicLimitInformation.LimitFlags = flags
             self._set(JOB_INFO_EXTENDED_LIMIT, ext)
             if quota.cpu_percent is not None:

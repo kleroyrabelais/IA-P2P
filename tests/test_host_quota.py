@@ -74,6 +74,31 @@ def test_cpu_conversions():
     assert code(e) is ErrorCode.E_LIMIT
 
 
+def test_windows_cpu_affinity_picks_ceil_cores_one_per_physical_core_first():
+    smt = [0b11 << (2 * i) for i in range(8)]                 # 8 cœurs × 2 jumeaux, 16 logiques
+    m = hq.windows_cpu_affinity(50, 16, smt)
+    assert bin(m).count("1") == 8 and all(bin(m & c).count("1") == 1 for c in smt)
+    m25 = hq.windows_cpu_affinity(25, 16, smt)
+    assert bin(m25).count("1") == 4 and m25 & 0b11 == 0          # cœurs hauts d'abord
+    assert bin(hq.windows_cpu_affinity(30, 16, smt)).count("1") == 5   # ceil(4,8)
+    m75 = hq.windows_cpu_affinity(75, 16, smt)
+    assert bin(m75).count("1") == 12 and all(m75 & c for c in smt)     # puis les jumeaux
+    assert bin(hq.windows_cpu_affinity(0.01, 16, smt)).count("1") == 1
+    assert hq.windows_cpu_affinity(100, 16, smt) is None
+    assert hq.windows_cpu_affinity(96, 16, smt) is None                # k = 16 : inutile
+
+
+def test_windows_cpu_affinity_bad_topology_falls_back_and_many_cores_refused():
+    for masks in ([], [0b11, 0b11], [0b1], [True, 0b10]):              # absente, chevauchante, incomplète
+        assert hq.windows_cpu_affinity(50, 4, masks) == 0b1100        # un processeur par cœur, les plus hauts
+    with pytest.raises(P2PError) as e:
+        hq.windows_cpu_affinity(25, 128)
+    assert code(e) == ErrorCode.E_UNSUPPORTED
+    with pytest.raises(P2PError) as e:
+        hq.windows_cpu_affinity(50, 0)
+    assert code(e) == ErrorCode.E_LIMIT
+
+
 # --- capacités et refus explicites ---------------------------------------------------------------
 
 def test_capabilities_document_every_resource():
@@ -81,7 +106,7 @@ def test_capabilities_document_every_resource():
         caps = capabilities(plat)
         assert set(caps) == {"cpu", "ram", "vram", "stop"}
         assert all(isinstance(v["limit"], str) and v["limit"] for v in caps.values())
-    assert capabilities("windows")["cpu"]["mechanism"] == "job_object_cpu_rate_hard_cap"
+    assert capabilities("windows")["cpu"]["mechanism"] == "job_object_cpu_rate_hard_cap+affinity"
     assert capabilities("linux")["ram"]["mechanism"].startswith("cgroup2_memory.max")
     assert capabilities("linux")["vram"]["enforced"] == "logical"
     caps = capabilities("windows")
@@ -473,3 +498,17 @@ def test_cuda_bounded_arena_refuses_beyond_budget():  # pragma: no cover - exige
     src = str(Path(hq.__file__).resolve().parents[1])
     out = subprocess.run([sys.executable, "-c", script, src], capture_output=True, text=True, timeout=120)
     assert out.stdout.strip() == "refused"
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Job Objects : Windows uniquement")
+def test_windows_job_affinity_applied_to_confined_process():
+    n = os.cpu_count() or 1
+    if n < 2:
+        pytest.skip("un seul processeur logique")
+    probe = ("import ctypes\nfrom ctypes import wintypes\nk=ctypes.WinDLL('kernel32')\n"
+             "p=ctypes.c_size_t();s=ctypes.c_size_t()\n"
+             "k.GetProcessAffinityMask(wintypes.HANDLE(-1),ctypes.byref(p),ctypes.byref(s))\nprint(p.value)\n")
+    with ConfinedProcess(QuotaSpec(cpu_percent=50)) as cp:
+        assert cp.mechanisms["cpu"] == "job_object_cpu_rate_hard_cap+affinity"
+        out, _ = cp.start([sys.executable, "-c", probe], stdout=subprocess.PIPE, text=True).communicate(timeout=60)
+    assert bin(int(out)).count("1") == math.ceil(n / 2)
