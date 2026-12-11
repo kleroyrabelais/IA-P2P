@@ -1,7 +1,9 @@
 # ADR-0016 — Plafond CPU Windows : mécanisme et fenêtre de mesure (T-046)
 
-- **Statut.** Proposé. La décision revient à l'utilisateur. Le code livré applique l'option B
-  (`p2pinfer.host_quota`) ; on revient à l'option A en mettant `_WindowsJob.cpu_affinity = False`.
+- **Statut.** Accepté le 2026-12-11 : option B, décision de l'utilisateur. Le code livré
+  (`p2pinfer.host_quota`) l'applique déjà ; `_WindowsJob.cpu_affinity = False` ne sert plus qu'à la
+  comparaison des mécanismes dans `bench/t046_cpu_window.py`. Avant la décision, l'option B a été
+  rejouée sur un second banc à 8 processeurs logiques (voir « Second banc » ci-dessous).
 - **Contexte.** §5.5 exige un plafond CPU par worker. Le seuil de recette a été fixé avant la
   mesure : médiane ≤ plafond + 5 points sur des charges de 2 s, 16 fils. Avec le plafond dur seul
   (`JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | HARD_CAP`), un premier passage était en échec à 50 %
@@ -59,6 +61,32 @@
     en séries.
   - **D. Pondération (`WEIGHT_BASED`).** Ce n'est pas un plafond : un job seul sur une machine
     inactive prend tout. Hors de §5.5.
+- **Second banc (8 processeurs logiques).** Le même protocole a été rejoué sans changement de code
+  ni de seuil (`bench/results/t046_cpu_window_windows11_8lp.json`, commit 4cd78d9, code propre,
+  58 min, AMD Ryzen 3 5400U, 4 cœurs / 8 processeurs logiques, 7,3 Go, Windows 11 10.0.26300, 8 fils).
+  Machine moins calme que le premier banc : charge de 14 à 27 % avant 6 des 10 séries, sans autre
+  processus Python.
+
+  | 8 fils, part médiane par série (%) | Plafond dur seul | Plafond dur + affinité |
+  | --- | --- | --- |
+  | 50 %, 2 s | 56,9 – 57,4 (**fail** 5/5) | 46,6 – 49,9 (pass 5/5) |
+  | 50 %, 10 s | 50,5 – 51,1 (pass) | 46,0 – 49,9 (pass) |
+  | 25 %, 2 s | 25,9 – 26,1 (pass) | 24,9 – 25,0 (pass) |
+  | 30 %, 2 s (k = 3, borne 37,5 %) | 31,0 – 31,4 (pass) | 31,5 – 31,8 (pass) |
+  | 50 %, part max sur fenêtre glissante de 0,25 / 1 / 2 / 5 s | 105 / 61 / 59 / 54 | 53 / 51 / 50 / 50 |
+  | 30 %, part max sur fenêtre glissante de 0,25 / 1 / 2 / 5 s | 76 / 38 / 37 / 33 | 40 / 35 / 33 / 31 |
+  | Période d'alternance (25 % / 50 % / 30 %) | 0,59 s / 0,59 s / 0,59 s | aucune / aucune / 0,59 s |
+  | Débit à 50 %, 2 s (hachages/s) | 8 100 – 8 280 | 6 600 – 7 590 (≈ −8 %) |
+
+  Lecture. Le défaut du plafond dur seul est reproduit à l'identique : même période, même échec à
+  50 % sur 2 s. L'affinité le supprime quand le plafond est un multiple de 100 / cœurs (25 %, 50 %).
+  À 30 %, la limite (3) se vérifie : k = 3 processeurs donnent une borne de 37,5 %, le plafond dur
+  reprend la main avec son alternance, la médiane reste sous le seuil et le pic sur 0,25 s passe de
+  76 à 40 %. Le débit est plus bas qu'avec le plafond dur seul, à l'inverse du premier banc : à 50 %,
+  l'affinité prend un processeur logique par cœur physique (4 sur 4 cœurs), sans les jumeaux SMT.
+  La médiane de 46,6 % (série 3) est sous le plafond : quelques charges ont été ralenties par
+  l'activité de la machine, ce qui ne dépasse pas le quota. Recette CPU, RAM et arrêt sur ce banc :
+  `bench/results/t046_quotas_windows11_8lp.json` (pass).
 - **Recommandation.** B. Garder le seuil de 2 s fixé d'avance, mesuré depuis le début de la charge.
   Publier en plus la part maximale sur fenêtre glissante, pour caractériser les pics. Attribuer des
   masques disjoints aux workers d'un même hôte dans l'agent (T-055).

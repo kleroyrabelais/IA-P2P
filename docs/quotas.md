@@ -232,6 +232,32 @@ Résultat : `bench/results/t046_cpu_window_windows11.json`, analyse et options d
 | Période d'alternance (phase bloquée ≥ 50 ms) | 0,593 – 0,596 s | aucune |
 | Débit à 50 %, 2 s | 4 850 hachages/s | 5 580 hachages/s (+15 %) |
 
+Second banc Windows 11, 8 processeurs logiques (AMD Ryzen 3 5400U, 4 cœurs, 7,3 Go, sans GPU
+NVIDIA), même protocole, commit 4cd78d9, code propre, 58 min :
+`bench/results/t046_cpu_window_windows11_8lp.json`. Avant 6 séries sur 10, la machine était chargée
+de 14 à 27 %, sans autre processus Python.
+
+| Part médiane par série (%), 8 processeurs logiques | Plafond dur seul | Plafond dur + affinité (livré) |
+| --- | --- | --- |
+| 50 %, 2 s | 56,9 – 57,4 : **fail** dans 5 séries sur 5 | 46,6 – 49,9 : pass 5/5 |
+| 50 %, 10 s | 50,5 – 51,1 : pass | 46,0 – 49,9 : pass |
+| 25 %, 2 s | 25,9 – 26,1 : pass | 24,9 – 25,0 : pass |
+| 30 %, 2 s (k = 3, borne 37,5 %) | 31,0 – 31,4 : pass | 31,5 – 31,8 : pass, alternance de 0,59 s conservée |
+| 50 %, part max sur fenêtre glissante de 0,25 / 1 / 2 / 5 s | 105 / 61 / 59 / 54 | 53 / 51 / 50 / 50 |
+| Débit à 50 %, 2 s | 8 100 – 8 280 hachages/s | 6 600 – 7 590 hachages/s (≈ −8 %) |
+
+Sur ce banc, la recette `--only cpu,ram,stop` passe aussi
+(`bench/results/t046_quotas_windows11_8lp.json`) :
+
+- CPU sur 2 s : médiane 24,9 % pour un plafond de 25 % et 49,9 % pour 50 %.
+- CPU sur 10 s : 24,9 % et 49,9 %.
+- RAM 512 Mio : `MemoryError` 10/10, pic de 518,6 Mio.
+- Arrêt local : 30/30 complets, 0 orphelin, port fermé 30/30, total médian de 125,5 ms (p95 127,9 ms).
+
+Ce second banc confirme la limite (3) de l'ADR-0016. Quand le plafond n'est pas un multiple de
+100 / cœurs, le plafond dur reprend la main au-dessus de k / cœurs. La médiane reste sous le seuil.
+Le débit baisse parce que l'affinité prend un processeur par cœur physique, sans les jumeaux SMT.
+
 L'ancienne fenêtre, ouverte au lancement du processus, donnait 55,4 à 55,7 % pour le plafond dur
 seul à 50 % sur 2 s, contre 57,0 à 58,7 % avec la fenêtre corrigée. Le démarrage de Python masquait
 donc environ 2 points. Les deux passages publiés plus tôt (56,3 % en fail, 53,6 % en pass)
@@ -266,8 +292,9 @@ Lecture :
   4 phases actives pour 3 bloquées. Le dépassement à 50 % (57 à 59 %) est donc intrinsèque à ce
   mécanisme, il ne vient pas du bruit. L'affinité du job sur `ceil(% × cœurs)` processeurs supprime
   l'alternance quand le plafond est un multiple de 100 / cœurs (25 %, 50 % sur 16 processeurs). Elle
-  la réduit sinon : 30 % donne 30,5 %. Le seuil de 2 s, fixé d'avance, n'a pas été changé. Le choix
-  du mécanisme reste soumis à l'utilisateur ([ADR-0016](adr/0016-plafond-cpu-windows.md), proposé).
+  la réduit sinon : 30 % donne 30,5 % sur 16 processeurs et 31,6 % sur 8. Le seuil de 2 s, fixé
+  d'avance, n'a pas été changé. L'utilisateur a retenu ce mécanisme, l'option B
+  ([ADR-0016](adr/0016-plafond-cpu-windows.md), accepté).
 - L'étape 3 est dominée par `gc.collect()`.
 - Ces durées ne valent pas promesse (§5.3). L'étape 4 inclut la destruction du contexte CUDA par le
   pilote ; avec les poids M1, elle passe de 36 à 138 ms (médiane) et la VRAM est rendue dès la
@@ -293,7 +320,8 @@ Lecture :
 - **macOS** : hors périmètre CUDA.
 - **Quotas réseau et température** (§16.5-6) : hors du libellé de T-046.
 - **Agent Rust** (`agent/`) : les quotas sont implémentés dans le cœur Python de référence, qui lance
-  réellement les workers. Le portage Rust est à faire (`cargo` est absent du banc).
+  réellement les workers. Le portage Rust reste à faire (T-055). `cargo` est absent du premier banc.
+  Sur le second, Smart App Control bloque les exécutables que cargo compile.
 
 ## Reproduire
 
@@ -303,6 +331,8 @@ py bench/t046_quota_recette.py                    # Windows, sans GPU
 py bench/t046_quota_recette.py --only cpu --out bench/results/t046_quotas_windows11_cpu.json
 py bench/t046_quota_recette.py --only ram,stop --out bench/results/t046_quotas_windows11_ram_stop.json
 py bench/t046_cpu_window.py --series 5 --out bench/results/t046_cpu_window_windows11.json   # Windows
+py bench/t046_cpu_window.py --series 5 --out bench/results/t046_cpu_window_windows11_8lp.json   # second banc, 8 processeurs logiques
+py bench/t046_quota_recette.py --only cpu,ram,stop --out bench/results/t046_quotas_windows11_8lp.json
 py bench/t046_quota_recette.py --gpu              # + VRAM (b), (c), arrêt avec contexte CUDA (GPU libre)
 py bench/t046_quota_recette.py --gpu --qwen-m1 <poids M1>   # VRAM (b), (c) et arrêt sur un worker M1 réel
 py bench/t046_vram_worker.py <poids M1> --repeats 10 --out bench/results/t046_vram_worker_<os>.json  # GPU libre
