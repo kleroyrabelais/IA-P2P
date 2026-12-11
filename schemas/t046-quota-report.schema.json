@@ -112,6 +112,7 @@
         "orphans": {"type": "integer", "minimum": 0},
         "ports_closed": {"type": "integer", "minimum": 0},
         "vram_released": {"type": ["boolean", "null"]},
+        "vram_free_delta_bytes": {"anyOf": [{"$ref": "#/$defs/dist"}, {"type": "null"}]},
         "gpu_context_holder": {"type": "boolean"}
       }
     },

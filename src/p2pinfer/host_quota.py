@@ -146,7 +146,9 @@ _CAPS: dict[str, dict[str, dict[str, Any]]] = {
                          "est l'intervalle d'ordonnancement du noyau, des pics courts dépassent le plafond."},
         "ram": {"enforced": True, "mechanism": "job_object_job_memory",
                 "limit": "Plafonne la mémoire engagée (commit) du job : l'allocation échoue "
-                         "(MemoryError) au lieu d'un arrêt ; ne couvre pas la mémoire du pilote GPU."},
+                         "(MemoryError) au lieu d'un arrêt ; sous WDDM la VRAM allouée par le processus "
+                         "est imputée 1:1 au commit du job (plus ≈ 0,5 Gio de contexte CUDA) : "
+                         "ram_bytes doit couvrir RAM + VRAM + contexte."},
         "vram": {"enforced": "logical", "mechanism": "admission_leases+allocator_fraction+probe",
                  "limit": "Pas de quota matériel par processus ; contexte CUDA et workspace cuBLAS "
                           "hors borne de l'allocateur ; sous WDDM la VRAM par PID peut être [N/A]."},

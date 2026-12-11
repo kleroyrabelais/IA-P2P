@@ -355,6 +355,45 @@ def vram_gpu_scenarios(gpu: dict, repeats: int) -> list[dict]:  # pragma: no cov
     return [b, c]
 
 
+def vram_commit_scenario(repeats: int) -> dict:  # pragma: no cover - exige CUDA sous Windows
+    """Windows (WDDM) : les allocations device sont-elles imputées au commit du Job Object ?"""
+    sizes = (0, 1, 4)
+    peaks: dict[int, list[int]] = {n: [] for n in sizes}
+    base: list[int] = []
+    for _ in range(repeats):
+        with ConfinedProcess(QuotaSpec(ram_bytes=64 * GIB)) as cp:
+            p = cp.start([sys.executable, "-c", "import torch"], stdout=subprocess.DEVNULL)
+            p.wait(timeout=120)
+            base.append(cp.stats().peak_memory_bytes or 0)
+        for n in sizes:
+            code = (f"import torch\nx=torch.empty({n * GIB} or 1,dtype=torch.uint8,device='cuda')\n"
+                    "torch.cuda.synchronize()\n")
+            with ConfinedProcess(QuotaSpec(ram_bytes=64 * GIB)) as cp:
+                p = cp.start([sys.executable, "-c", code], stdout=subprocess.DEVNULL)
+                if p.wait(timeout=120) != 0:
+                    return not_evaluated("vram_commit_accounting", "vram", "allocation CUDA échouée hors quota")
+                peaks[n].append(cp.stats().peak_memory_bytes or 0)
+    med = {n: statistics.median(v) for n, v in peaks.items()}
+    slope = (med[4] - med[1]) / (3 * GIB)
+    ctx = med[0] - statistics.median(base)
+    # Contre-épreuve : 1 Gio device sous un plafond RAM de 2 Gio doit échouer si l'imputation est réelle.
+    code = f"import torch\nx=torch.empty({GIB},dtype=torch.uint8,device='cuda')\ntorch.cuda.synchronize()\n"
+    with ConfinedProcess(QuotaSpec(ram_bytes=2 * GIB)) as cp:
+        p = cp.start([sys.executable, "-c", code], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        refused_under_cap = p.wait(timeout=120) != 0
+    ok = 0.95 <= slope <= 1.05 and refused_under_cap
+    return scenario("vram_commit_accounting", "vram", {"ram_bytes_probe": 64 * GIB},
+                    "pic du job : import torch seul, puis 0/1/4 Gio device ; pente (4−1)/3 Gio ; "
+                    "contre-épreuve 1 Gio device sous plafond RAM 2 Gio", repeats,
+                    {"import_torch_peak_bytes": statistics.median(base),
+                     "peak_bytes_by_device_gib": {str(n): med[n] for n in sizes},
+                     "commit_per_device_byte": round(slope, 4), "cuda_context_commit_bytes": ctx,
+                     "device_alloc_refused_under_2gib_ram_cap": refused_under_cap},
+                    "caractérisation : pente ≈ 1 (± 5 %) et refus sous plafond", "pass" if ok else "fail",
+                    "sous WDDM la VRAM allouée est imputée 1:1 au commit du job : ram_bytes borne RAM + VRAM ; "
+                    "dimensionner ram_bytes ≥ RAM hôte + VRAM + contexte CUDA")
+
+
 # --- arrêt local ----------------------------------------------------------------------------------
 
 def stop_scenario(repeats: int, use_gpu: bool) -> tuple[dict, Optional[dict]]:
@@ -369,9 +408,12 @@ def stop_scenario(repeats: int, use_gpu: bool) -> tuple[dict, Optional[dict]]:
     import socket
 
     cfg, seed = ModelConfig(), 7
-    quota = QuotaSpec(cpu_percent=50, ram_bytes=4 * GIB)
+    # Sous Windows (WDDM), la VRAM du détenteur CUDA est imputée au commit du job (voir
+    # vram_commit_accounting) : le plafond RAM couvre alors worker + contexte + 1 Gio device.
+    quota = QuotaSpec(cpu_percent=50, ram_bytes=(8 if use_gpu else 4) * GIB)
     per_step: dict[str, list[float]] = {s: [] for s in STOP_STEPS}
     totals, roundtrips, complete, orphans, ports_closed, vram_ok = [], [], 0, 0, 0, []
+    vram_deltas: list[float] = []
     free_before = None
     probe = nvidia_smi_probe(0) if use_gpu else None
     for _ in range(repeats):
@@ -418,6 +460,7 @@ def stop_scenario(repeats: int, use_gpu: bool) -> tuple[dict, Optional[dict]]:
         if use_gpu:  # pragma: no cover - exige CUDA
             time.sleep(0.5)
             free_after = probe().free_bytes
+            vram_deltas.append(float(free_after - free_before))
             vram_ok.append(abs(free_after - free_before) <= THRESHOLDS["vram_free_tolerance_bytes"])
     steps = [{"step": s, **{k: v for k, v in dist(per_step[s]).items() if k in ("median", "p95", "iqr")}}
              for s in STOP_STEPS]
@@ -426,6 +469,7 @@ def stop_scenario(repeats: int, use_gpu: bool) -> tuple[dict, Optional[dict]]:
     local = {"repeats": repeats, "steps": steps, "total_ms": dist(totals), "drain_roundtrip_ms": dist(roundtrips),
              "complete": complete, "orphans": orphans, "ports_closed": ports_closed,
              "vram_released": vram_released,
+             "vram_free_delta_bytes": dist(vram_deltas) if use_gpu else None,
              "gpu_context_holder": bool(use_gpu)}
     ok = complete == repeats and orphans == 0 and ports_closed == repeats and vram_released in (True, None)
     sc = scenario("local_stop", "stop", quota.to_dict(),
@@ -434,7 +478,8 @@ def stop_scenario(repeats: int, use_gpu: bool) -> tuple[dict, Optional[dict]]:
                             "ports_closed": ports_closed},
                   "4 étapes complètes, 0 orphelin, port fermé à chaque répétition ; distribution publiée (aucune "
                   "promesse de durée)", "pass" if ok else "fail",
-                  None if use_gpu else "sans détenteur de contexte CUDA (GPU réservé à un autre banc)")
+                  "détenteur CUDA (1 Gio) dans le même conteneur que le worker" if use_gpu
+                  else "sans détenteur de contexte CUDA (GPU réservé à un autre banc)")
     return sc, local
 
 
@@ -478,6 +523,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         scenarios += vram_logical_scenarios(gpu)
         if a.gpu and gpu.get("model") and gpu.get("torch"):
             scenarios += vram_gpu_scenarios(gpu, a.gpu_repeats)
+            if plat == "windows":
+                scenarios.append(vram_commit_scenario(max(1, a.gpu_repeats // 2)))
         else:
             why = ("GPU réservé à un banc parallèle : relancer avec --gpu" if gpu.get("torch")
                    else "torch absent de cet environnement")
