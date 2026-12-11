@@ -118,7 +118,7 @@ faussait la mesure de VRAM libre.
 | --- | --- | --- |
 | CPU témoin sans plafond, 30 × 2 s, 16 fils | médiane 96,7 %, p95 97,2 % | médiane 90,4 %, p95 95,2 % |
 | CPU plafond 25 %, 30 × 2 s | **pass** : médiane 25,4 %, p95 26,2 %, max 29,8 % | **pass** : médiane 24,8 %, max 25,5 % |
-| CPU plafond 50 %, 30 × 2 s | **fail** : médiane 56,3 %, p95 58,1 %, max 58,5 % (passage précédent : pass à 54,3 %) | **pass** : médiane 49,2 %, max 51,1 % |
+| CPU plafond 50 %, 30 × 2 s | **fail** : médiane 56,3 %, p95 58,1 %, max 58,5 % (un passage antérieur à 54,3 %, mesuré sous contention d’un banc concurrent, est écarté) | **pass** : médiane 49,2 %, max 51,1 % |
 | CPU plafond 50 %, 5 × 10 s | **pass** : médiane 50,7 %, max 51,0 % | **pass** : médiane 49,8 % |
 | RAM plafond 512 Mio, 10 essais | **pass** : `MemoryError` 10/10, pic 545,0 Mo (+1,5 %) | **pass** : OOM 10/10, `memory.peak` = 512 Mio |
 | VRAM (a) refus avant allocation | **pass** : `E_NO_CAPACITY`, aucun contexte CUDA | **pass** |

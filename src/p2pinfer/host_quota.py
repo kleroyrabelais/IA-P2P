@@ -131,7 +131,15 @@ def cgroup_cpu_max(cpu_percent: float, logical_cores: int,
         raise _err(ErrorCode.E_LIMIT, "nombre de cœurs logiques invalide")
     if not 1_000 <= period_us <= 1_000_000:
         raise _err(ErrorCode.E_LIMIT, "période cpu.max hors de [1 ms, 1 s]")
-    quota = max(CGROUP_CPU_MIN_QUOTA_US, math.ceil(pct / 100 * logical_cores * period_us))
+    quota = math.ceil(pct / 100 * logical_cores * period_us)
+    if quota < CGROUP_CPU_MIN_QUOTA_US:
+        # Jamais de relèvement au minimum noyau (plafond plus lâche que demandé, §0.4) : on allonge
+        # la période pour garder le ratio, sinon refus explicite.
+        period_us = 1_000_000
+        quota = math.ceil(pct / 100 * logical_cores * period_us)
+        if quota < CGROUP_CPU_MIN_QUOTA_US:
+            raise _err(ErrorCode.E_LIMIT, "plafond CPU inférieur au minimum exprimable par cpu.max "
+                                          "(1 ms par seconde)")
     return f"{quota} {period_us}"
 
 

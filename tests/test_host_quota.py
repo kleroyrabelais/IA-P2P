@@ -65,7 +65,10 @@ def test_cpu_conversions():
     assert windows_cpu_rate(100) == 10000
     assert cgroup_cpu_max(25, 16) == "400000 100000"
     assert cgroup_cpu_max(50, 1) == "50000 100000"
-    assert cgroup_cpu_max(0.01, 1) == "1000 100000"   # minimum noyau
+    assert cgroup_cpu_max(0.5, 1) == "5000 1000000"   # période allongée, ratio exact
+    with pytest.raises(AdmissionError) as e:
+        cgroup_cpu_max(0.01, 1)                        # jamais relevé en silence au minimum noyau
+    assert e.value.code is ErrorCode.E_LIMIT
     with pytest.raises(AdmissionError) as e:
         cgroup_cpu_max(10, 0)
     assert code(e) is ErrorCode.E_LIMIT
