@@ -1,0 +1,95 @@
+{
+ "schema_version": 1,
+ "task": "T-046",
+ "cdc": [
+  "v8 §5.5"
+ ],
+ "os": {
+  "family": "windows",
+  "release": "11",
+  "build": "10.0.26300"
+ },
+ "gpu": {
+  "model": "NVIDIA GeForce RTX 5090",
+  "torch": "2.15.0+cu134",
+  "cuda": "13.4"
+ },
+ "thresholds": {
+  "detect_max_s": 2.5,
+  "probe_period_s": 1.0,
+  "clear_max_s": 10.0
+ },
+ "refusal_before_load": {
+  "arena_bytes": 2021184512,
+  "weights_bytes_estimate": 2022233088,
+  "code": "E_NO_CAPACITY",
+  "elapsed_s": 3.04,
+  "pass": true
+ },
+ "partition": [
+  0,
+  28
+ ],
+ "arena": {
+  "arena_bytes": 15801658368,
+  "allocator_fraction": 0.46254608283327836,
+  "weights_bytes_estimate": 15231233024,
+  "loaded_bytes": 15411970048,
+  "kv_capacity_bytes": 389688320,
+  "kv_leased_bytes": 0,
+  "display_reserve_bytes": 3419091764,
+  "total_bytes": 34190917632,
+  "context_bytes": 452984832,
+  "context_source": "nvidia-smi",
+  "probe_period_s": 1.0,
+  "pressure": false,
+  "own_source": "probe",
+  "probe_errors": 0
+ },
+ "ready_s": 43.9,
+ "bounded_arena": {
+  "repeats": 10,
+  "second_session_refused": {
+   "E_NO_CAPACITY": 10
+  },
+  "admitted_after_release": 10,
+  "pass": true
+ },
+ "external_pressure": {
+  "repeats": 10,
+  "hog_bytes": 4492833588,
+  "refusal_latency_s": {
+   "n": 10,
+   "median": 0.9608,
+   "max": 1.0309,
+   "min": 0.8981
+  },
+  "refused": {
+   "E_NO_CAPACITY": 10
+  },
+  "cleared": 10,
+  "clear_latency_s": {
+   "n": 10,
+   "median": 1.0616,
+   "max": 1.1982,
+   "min": 1.0563
+  },
+  "pass": true
+ },
+ "windows_ram_floor": {
+  "ram_bytes": 29760302080,
+  "host_ram_bytes": 12884901888,
+  "cuda_context_margin_bytes": 1073741824,
+  "peak_job_commit_bytes": 25758126080,
+  "peak_minus_loaded_minus_context_bytes": 9893171200,
+  "loaded_under_floor": true,
+  "pass": true
+ },
+ "local_stop": {
+  "complete": true,
+  "kv_reserved_bytes": 0
+ },
+ "command": "py bench/t046_vram_worker.py <poids M1> --repeats 10",
+ "git_commit": "e896af01f4f7ae987b6bcb38b308b578650df451",
+ "pass": true
+}

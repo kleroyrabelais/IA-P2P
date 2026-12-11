@@ -353,8 +353,7 @@ def test_qwen_stage_worker_applies_arena_before_weights_and_leases_kv(monkeypatc
 def test_published_worker_vram_results_are_compact_and_pass():
     from pathlib import Path
     files = sorted((Path(__file__).resolve().parents[1] / "bench" / "results").glob("t046_vram_worker_*.json"))
-    if not files:
-        pytest.skip("aucun résultat publié")
+    assert files
     for f in files:
         raw = f.read_bytes()
         assert len(raw) < 50_000
