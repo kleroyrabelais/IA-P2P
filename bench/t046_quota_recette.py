@@ -526,6 +526,132 @@ M1_PARTITION_NOTE = ("partition [0, 28) : une partition partielle exige un secon
                      "compté comme VRAM externe par la sonde (pression permanente)")
 
 
+def refusal_kind(exc: P2PError) -> str:
+    """Code et cause d'un refus : « pressure » (sonde), « arena » (bail KV hors arène), « other »."""
+    if exc.code is not ErrorCode.E_NO_CAPACITY:
+        return exc.code.value
+    msg = str(exc)
+    if "pression VRAM" in msg:
+        return "E_NO_CAPACITY:pressure"
+    return "E_NO_CAPACITY:arena" if ("disponible" in msg or "budget total" in msg) else "E_NO_CAPACITY:other"
+
+
+def try_open_kind(cfg, max_context: int) -> Optional[str]:
+    """``None`` si la session est admise (1 jeton lu puis annulée), sinon :func:`refusal_kind`."""
+    import t046_vram_worker as vw
+    from p2pinfer.pipeline_client import PipelineClient
+    from p2pinfer.sampling import SamplingParams
+    try:
+        with PipelineClient(cfg) as c:
+            it = c.iter_tokens(vw.PROMPT, max_context - len(vw.PROMPT) + 1, SamplingParams(temperature=0.0))
+            try:
+                next(it)
+            finally:
+                it.close()
+    except P2PError as e:
+        return refusal_kind(e)
+    return None
+
+
+def wait_admissible(cfg, max_context: int, wait_s: float) -> tuple[Optional[str], int]:
+    """Réessaie l'ouverture tant que le refus vient de la pression ou d'une libération en cours.
+
+    Le bureau WDDM de ce banc fluctue autour de la réserve d'affichage : une pression passagère
+    n'est pas un échec de l'arène ; le nombre de refus pour pression est publié.
+    """
+    deadline, pressure = time.monotonic() + wait_s, 0
+    while True:
+        kind = try_open_kind(cfg, max_context)
+        pressure += int(kind == "E_NO_CAPACITY:pressure")
+        if kind is None or not kind.startswith("E_NO_CAPACITY") or time.monotonic() > deadline:
+            return kind, pressure
+        time.sleep(0.2)
+
+
+def m1_admission_trials(wp, repeats: int) -> dict[str, Any]:  # pragma: no cover - exige CUDA + M1
+    """(b) A tenue (4096), B refusée pour capacité d'arène (pas pour pression), B réadmise après A."""
+    import t046_vram_worker as vw
+    from p2pinfer.pipeline_client import PipelineClient
+    from p2pinfer.sampling import SamplingParams
+    cfg = vw.client_config(wp.port)
+    refused, after, pressure, errors = [], [], 0, []
+    for _ in range(repeats):
+        kind, n = wait_admissible(cfg, 8, 60)           # pas de pression au départ de l'essai
+        pressure += n
+        if kind is not None:
+            errors.append(kind)
+            continue
+        try:
+            holder = PipelineClient(cfg)
+            holder.connect()
+            it = holder.iter_tokens(vw.PROMPT, vw.FULL_CONTEXT - len(vw.PROMPT) + 1, SamplingParams(temperature=0.0))
+            next(it)                                    # A admise : KV de 4096 réservé
+        except P2PError as e:
+            errors.append(refusal_kind(e))
+            holder.close()
+            continue
+        try:
+            kind, t_b = try_open_kind(cfg, vw.FULL_CONTEXT), time.monotonic()
+            while kind == "E_NO_CAPACITY:pressure" and time.monotonic() - t_b < 60:   # cause ambiguë : rejouée
+                pressure += 1
+                time.sleep(0.2)
+                kind = try_open_kind(cfg, vw.FULL_CONTEXT)
+            refused.append(kind)
+        finally:
+            it.close()
+            holder.close()
+        kind, n = wait_admissible(cfg, vw.FULL_CONTEXT, 60)
+        pressure += n
+        after.append(kind)
+    ok = (len(refused) == repeats and all(r == "E_NO_CAPACITY:arena" for r in refused)
+          and all(r is None for r in after))
+    return {"second_session_refused": {str(r): refused.count(r) for r in set(refused)},
+            "admitted_after_release": after.count(None), "pressure_refusals_retried": pressure,
+            "trial_errors": {e: errors.count(e) for e in set(errors)}, "pass": ok}
+
+
+def m1_pressure_trials(wp, repeats: int) -> dict[str, Any]:  # pragma: no cover - exige CUDA + M1
+    """(c) VRAM externe au-delà de la réserve : refus pour pression, puis admission rétablie."""
+    import torch
+
+    import t046_vram_worker as vw
+    cfg = vw.client_config(wp.port)
+    hog_bytes = display_reserve(nvidia_smi_probe(0)().total_bytes) + GIB
+    latencies, refused, clear_s, cleared, errors, pre = [], [], [], 0, [], 0
+    for _ in range(repeats):
+        kind, n = wait_admissible(cfg, 8, 60)      # départ sans pression (bureau WDDM fluctuant)
+        pre += n
+        if kind is not None:
+            errors.append(kind)
+            continue
+        hog = torch.empty(hog_bytes, dtype=torch.uint8, device="cuda")
+        torch.cuda.synchronize()
+        t0 = time.monotonic()
+        kind = try_open_kind(cfg, 8)
+        while kind is None and time.monotonic() - t0 < 10 * THRESHOLDS["vram_probe_period_s"]:
+            time.sleep(0.05)
+            kind = try_open_kind(cfg, 8)
+        latencies.append(time.monotonic() - t0)
+        refused.append(kind)
+        del hog
+        torch.cuda.empty_cache()
+        torch.cuda.synchronize()
+        t1 = time.monotonic()
+        kind = try_open_kind(cfg, 8)
+        while kind is not None and time.monotonic() - t1 < 10.0:
+            time.sleep(0.1)
+            kind = try_open_kind(cfg, 8)
+        cleared += int(kind is None)
+        clear_s.append(time.monotonic() - t1)
+    limit = THRESHOLDS["vram_detect_max_periods"] * THRESHOLDS["vram_probe_period_s"] + 0.5
+    ok = (len(refused) == repeats and all(r == "E_NO_CAPACITY:pressure" for r in refused)
+          and cleared == repeats and bool(latencies) and max(latencies) <= limit)
+    return {"hog_bytes": hog_bytes, "refusal_latency_s": dist(latencies),
+            "refused": {str(r): refused.count(r) for r in set(refused)}, "cleared": cleared,
+            "clear_latency_s": dist(clear_s), "pressure_before_trial_retried": pre,
+            "trial_errors": {e: errors.count(e) for e in set(errors)}, "pass": ok}
+
+
 def m1_vram_scenarios(weights: str, repeats: int) -> list[dict]:  # pragma: no cover - exige CUDA + M1
     """(b) arène bornée et (c) pression externe dans un worker CUDA Qwen M1 lancé par launch_worker."""
     import t046_vram_worker as vw
@@ -536,9 +662,9 @@ def m1_vram_scenarios(weights: str, repeats: int) -> list[dict]:  # pragma: no c
     ready_s = time.monotonic() - t0
     try:
         arena = wp.ready["vram"]
-        b = vw.admission_trials(wp, repeats)
+        b = m1_admission_trials(wp, repeats)
         alive_b = wp.proc.poll() is None
-        c = vw.pressure_trials(wp, repeats)
+        c = m1_pressure_trials(wp, repeats)
         alive_c = wp.proc.poll() is None
         peak = wp.container.stats().peak_memory_bytes if wp.container is not None else None
         stop = wp.local_stop()
@@ -553,23 +679,19 @@ def m1_vram_scenarios(weights: str, repeats: int) -> list[dict]:  # pragma: no c
                   {"arena": arena_m, "ready_s": round(ready_s, 1),
                    "second_session_refused": b["second_session_refused"],
                    "admitted_after_release": b["admitted_after_release"], "worker_alive": alive_b,
+                   "pressure_refusals_retried": b["pressure_refusals_retried"], "trial_errors": b["trial_errors"],
                    "peak_job_commit_bytes": peak, "kv_reserved_after_drain_bytes": stop["kv_reserved_bytes"]},
-                  "B refusée E_NO_CAPACITY avant allocation à chaque essai, réadmise après libération, "
-                  "worker vivant", "pass" if ok_b else "fail", M1_PARTITION_NOTE)
-    if "error" in c:
-        sc = not_evaluated("vram_external_pressure", "vram", c["error"])
-    else:
-        limit = THRESHOLDS["vram_detect_max_periods"] * THRESHOLDS["vram_probe_period_s"] + 0.5
-        ok_c = c["pass"] and alive_c and c["refusal_latency_s"]["max"] <= limit
-        sc = scenario("vram_external_pressure", "vram", {**quota, "probe_period_s": THRESHOLDS["vram_probe_period_s"]},
-                      "processus CUDA externe dépassant la réserve d'affichage pendant que le worker M1 sert ; "
-                      "latence = allocation externe → 1er refus d'ouverture de session", repeats,
-                      {"hog_bytes": c["hog_bytes"], "refusal_latency_s": c["refusal_latency_s"],
-                       "refused": c["refused"], "cleared": c["cleared"], "clear_latency_s": c["clear_latency_s"],
-                       "worker_alive": alive_c},
-                      f"refus E_NO_CAPACITY ≤ {limit} s à chaque essai, admission rétablie ≤ "
-                      f"{vw.THRESHOLDS['clear_max_s']} s après départ, worker vivant", "pass" if ok_c else "fail",
-                      "latence incluant l'ouverture de session côté client")
+                  "B refusée E_NO_CAPACITY par l'arène (pas par la pression) à chaque essai, réadmise après "
+                  "libération, worker vivant", "pass" if ok_b else "fail", M1_PARTITION_NOTE)
+    limit = THRESHOLDS["vram_detect_max_periods"] * THRESHOLDS["vram_probe_period_s"] + 0.5
+    ok_c = c["pass"] and alive_c
+    sc = scenario("vram_external_pressure", "vram", {**quota, "probe_period_s": THRESHOLDS["vram_probe_period_s"]},
+                  "processus CUDA externe (réserve + 1 Gio) pendant que le worker M1 sert ; latence = allocation "
+                  "externe → 1er refus pour pression d'une ouverture de session", repeats,
+                  {**{k: v for k, v in c.items() if k != "pass"}, "worker_alive": alive_c},
+                  f"refus E_NO_CAPACITY pour pression ≤ {limit} s à chaque essai, admission rétablie ≤ 10 s "
+                  "après départ, worker vivant", "pass" if ok_c else "fail",
+                  "latence incluant l'ouverture de session côté client")
     return [sb, sc]
 
 
@@ -603,13 +725,17 @@ def m1_stop_scenario(weights: str, repeats: int) -> tuple[dict, dict]:  # pragma
             tokens, stop_flag = [0], threading.Event()
 
             def load() -> None:
-                try:
-                    with PipelineClient(vw.client_config(wp.port)) as c:
-                        while not stop_flag.is_set():
-                            c.generate(vw.PROMPT, 256, SamplingParams(temperature=0.0),
-                                       on_token=lambda i, t: tokens.__setitem__(0, tokens[0] + 1))
-                except (P2PError, OSError):
-                    pass
+                while not stop_flag.is_set():
+                    try:
+                        with PipelineClient(vw.client_config(wp.port)) as c:
+                            while not stop_flag.is_set():
+                                c.generate(vw.PROMPT, 256, SamplingParams(temperature=0.0),
+                                           on_token=lambda i, t: tokens.__setitem__(0, tokens[0] + 1))
+                    except P2PError as e:   # pression passagère du bureau : réessai ; sinon fin
+                        if refusal_kind(e) != "E_NO_CAPACITY:pressure" or stop_flag.wait(0.2):
+                            return
+                    except OSError:
+                        return
 
             th = threading.Thread(target=load, daemon=True)
             th.start()

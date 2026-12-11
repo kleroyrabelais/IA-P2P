@@ -120,3 +120,12 @@ def test_published_m1_results_are_consistent(path):
         ids = {s["id"]: s for s in report["scenarios"]}
         assert {"vram_bounded_arena", "vram_external_pressure", "local_stop_m1_cuda"} <= set(ids)
         assert "worker_alive" in ids["vram_bounded_arena"]["metrics"]
+
+
+def test_refusal_kind_separates_pressure_from_arena():
+    from p2pinfer.errors import ErrorCode, P2PError
+    assert bench.refusal_kind(P2PError(ErrorCode.E_NO_CAPACITY, "pression VRAM : nouvelles admissions suspendues")) \
+        == "E_NO_CAPACITY:pressure"
+    assert bench.refusal_kind(P2PError(ErrorCode.E_NO_CAPACITY, "demande 5 o > disponible 3 o")) == "E_NO_CAPACITY:arena"
+    assert bench.refusal_kind(P2PError(ErrorCode.E_NO_CAPACITY, "trop de sessions")) == "E_NO_CAPACITY:other"
+    assert bench.refusal_kind(P2PError(ErrorCode.E_LIMIT, "x")) == "E_LIMIT"
