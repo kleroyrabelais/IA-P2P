@@ -42,7 +42,7 @@ wp.ready["vram"]   # arène : borne, octets chargés, capacité KV, état de la 
 
 | Ressource | Windows | Linux | Limite connue |
 | --- | --- | --- | --- |
-| CPU | Job Object, `JOB_OBJECT_CPU_RATE_CONTROL_ENABLE \| HARD_CAP`, `CpuRate = % × 100` | cgroup v2 `cpu.max = ceil(% × cœurs × 100 ms) 100 ms` | Contrôle par conteneur, sans garantie de latence. Sous Windows, des dépassements transitoires apparaissent sur une charge courte (voir les résultats). |
+| CPU | Job Object, `JOB_OBJECT_CPU_RATE_CONTROL_ENABLE \| HARD_CAP`, `CpuRate = % × 100`, plus l'affinité du job (`JOB_OBJECT_LIMIT_AFFINITY`) sur `k = ceil(% × cœurs / 100)` processeurs logiques, un par cœur physique d'abord, en partant des cœurs les plus hauts ([ADR-0016](adr/0016-plafond-cpu-windows.md), proposé) | cgroup v2 `cpu.max = ceil(% × cœurs × 100 ms) 100 ms` | Contrôle par conteneur, sans garantie de latence. Windows : le plafond dur seul alterne ≈ 0,3 s à 100 % et ≈ 0,3 s bloqué. L'affinité borne la part instantanée à `k / cœurs`, donc le dépassement reste sous 100 / cœurs points. Les workers confinés d'un même hôte prennent les mêmes cœurs (masques disjoints à attribuer par l'agent, T-055). Au-delà de 64 processeurs logiques : `E_UNSUPPORTED`. |
 | RAM | Job Object, `JOB_OBJECT_LIMIT_JOB_MEMORY` (mémoire engagée du job) | `memory.max`, `memory.swap.max = 0`, `memory.oom.group = 1` | Windows : l'allocation échoue (`MemoryError`), le processus n'est pas tué. Le pic du job dépasse légèrement le plafond (≈ 1,5 %, charges hors commit). Sous WDDM, la VRAM allouée par le processus est imputée 1:1 au commit du job (mesuré : pente 1,002), plus ≈ 0,58 Go de contexte CUDA : `ram_bytes` borne donc RAM + VRAM et doit être dimensionné en conséquence. Linux : le worker est tué en premier (OOM du cgroup) ; `memory.high` n'est pas utilisé ; le cache de pages du cgroup est compté. |
 | VRAM | Arène par worker CUDA (`VramArena`) : validation avant les poids, borne de l'allocateur (`set_per_process_memory_fraction`), baux KV d'admission (`VramGuard`, `host_budget` avec réserve d'affichage), sonde de pression à 1 s | Idem | Aucun quota matériel par processus sur GPU grand public. Le contexte CUDA et le workspace cuBLAS échappent à la borne de l'allocateur. Sous WDDM, la VRAM par PID est souvent `[N/A]` : la part propre est alors estimée par les baux, et l'état le déclare (`own_source = "leases"`). |
 | Arrêt | Drainage du worker, puis `TerminateJobObject` ; `KILL_ON_JOB_CLOSE` si le parent meurt | Drainage, puis `cgroup.kill` | Aucune durée de libération n'est garantie (§5.3) : on publie la distribution mesurée. |
@@ -148,7 +148,8 @@ Seuils :
 - CPU : médiane ≤ plafond + 5 points.
 - RAM, Windows : `MemoryError` à chaque essai et pic ≤ plafond × 1,05.
 - RAM, Linux : `oom_kill ≥ 1` à chaque essai et `memory.peak` ≤ plafond.
-- Dans tous les cas, le parent et un processus frère survivent.
+- Dans tous les cas, un processus frère survit (le parent est le banc lui-même : sa survie n'est pas
+  une mesure, et le champ constant `parent_alive` a été retiré du rapport).
 
 La tolérance RAM Windows de 5 % a été fixée après un essai préliminaire à 256 Mio, qui montrait un
 dépassement d'environ 7 Mio. Elle est restée inchangée pendant la recette publiée.
@@ -179,10 +180,10 @@ Passages écartés, consignés :
 
 | Scénario | Windows 11 natif (10.0.26300) | Linux sous WSL2 (6.18.58.1) |
 | --- | --- | --- |
-| CPU témoin sans plafond, 30 × 2 s, 16 fils | médiane 96,7 %, p95 97,2 % | médiane 90,4 %, p95 95,2 % |
-| CPU plafond 25 %, 30 × 2 s | **pass** : médiane 25,4 %, p95 26,2 %, max 29,8 % | **pass** : médiane 24,8 %, max 25,5 % |
-| CPU plafond 50 %, 30 × 2 s | **pass** dans ce passage : médiane 53,6 %, p95 58,1 %, max 58,6 %, IQR 4,5 points. Le passage précédent (commit 47a8815) était en **fail** : médiane 56,3 %. Le critère n'est donc pas stable d'un passage à l'autre (voir Lecture) | **pass** : médiane 49,2 %, max 51,1 % |
-| CPU plafond 50 %, 5 × 10 s | **pass** : médiane 50,7 %, max 50,9 % | **pass** : médiane 49,8 % |
+| CPU témoin sans plafond, 30 × 2 s, 16 fils | médiane 98,8 %, p95 99,3 % ¹ | médiane 90,4 %, p95 95,2 % ² |
+| CPU plafond 25 %, 30 × 2 s | **pass** : médiane 24,9 %, p95 25,1 %, max 25,1 % ¹ | **pass** : médiane 24,8 %, max 25,5 % ² |
+| CPU plafond 50 %, 30 × 2 s | **pass** : médiane 49,8 %, p95 50,1 %, max 50,2 % ¹ ; 5 séries : voir ci-dessous | **pass** : médiane 49,2 %, max 51,1 % ² |
+| CPU plafond 25 % et 50 %, 5 × 10 s | **pass** : médianes 24,95 % et 49,9 % ¹ | **pass** : 50 % : médiane 49,8 % ² |
 | RAM plafond 512 Mio, 10 essais | **pass** : `MemoryError` 10/10, pic 545,1 Mo (+1,5 %) | **pass** : OOM 10/10, `memory.peak` = 512 Mio |
 | VRAM (a) refus avant allocation | **pass** : `E_NO_CAPACITY`, aucun contexte CUDA | **pass** |
 | VRAM (d) réserve d'affichage | **pass** : 3 419 091 764 o | **pass** |
@@ -193,6 +194,40 @@ Passages écartés, consignés :
 | Plancher RAM Windows du worker M1 (`ram_bytes` = 12 Gio + arène + 1 Gio) | **pass** : chargé et servi sous le plancher exact, pic du job 25,75 Go < 29,76 Go | sans objet |
 | Arrêt local, 30 essais en charge, sous job, worker de dev + détenteur CUDA de 1 Gio dans le conteneur | **pass** : 30/30 complets, 0 orphelin, port fermé 30/30, VRAM libre revenue à sa valeur initiale 30/30 (écart 0) | non évalué : torch absent |
 | Arrêt local d'un worker CUDA Qwen M1 [0, 28) sous quota, 10 essais en génération continue | **pass** : 10/10 complets, génération en cours à l'arrêt 10/10, 0 orphelin, port fermé 10/10, KV réservé après drain 0 o, VRAM libre revenue à l'avant-lancement 10/10 (écart 0, en 0,05 s) | non évalué : torch absent |
+
+¹ Recette CPU rejouée avec le mécanisme livré (plafond dur + affinité) et la mesure corrigée,
+fenêtre ouverte au signal de début de charge de l'enfant : `bench/results/t046_quotas_windows11_cpu.json`
+(commit 776dc99, code propre, aucun autre processus Python). Les lignes CPU de
+`t046_quotas_windows11_rtx5090.json` sont remplacées : elles mesuraient le plafond dur seul, depuis le
+lancement du processus. Les autres lignes Windows de ce fichier (RAM, VRAM, arrêt) ont été mesurées
+avant l'ajout de l'affinité. RAM et arrêt sans GPU ont été rejoués ensuite avec l'affinité (10 essais
+chacun, pass, non publiés). Le worker CUDA M1 n'a pas été rejoué sous le nouveau mécanisme.
+² Passage WSL2 antérieur, mesure depuis le lancement du processus (biais favorable, voir ci-dessous) ;
+cgroup v2, inchangé.
+
+### Plafond CPU Windows : séries indépendantes
+
+`bench/t046_cpu_window.py --series 5` (commit 776dc99, code propre, 58 min). Chaque série rejoue
+30 charges de 2 s et 5 charges de 10 s par plafond. Les deux mécanismes sont entrelacés, série
+par série. La charge machine avant chaque série était de 0,3 à 2,2 %, sans aucun autre processus
+Python. Le critère (médiane ≤ plafond + 5 points) est inchangé ; il est exigé **dans chaque série**.
+Résultat : `bench/results/t046_cpu_window_windows11.json`, analyse et options dans
+[ADR-0016](adr/0016-plafond-cpu-windows.md).
+
+| Part médiane par série (%), min – max des 5 séries | Plafond dur seul | Plafond dur + affinité (livré) |
+| --- | --- | --- |
+| 50 %, 2 s | 57,0 – 58,7 : **fail** dans 5 séries sur 5 | 49,7 – 49,8 : pass 5/5 (écart entre séries 0,05) |
+| 50 %, 10 s | 50,9 – 52,9 : pass | 49,8 – 49,8 : pass |
+| 25 %, 2 s | 26,0 – 26,2 : pass | 24,9 – 25,0 : pass |
+| 30 %, 2 s (hors multiple de 100 / 16) | 31,1 – 31,4 : pass | 30,5 – 30,6 : pass |
+| 50 %, part max sur fenêtre glissante de 0,25 / 1 / 2 / 5 s | 104 / 69 / 59 / 54 | 53 / 50 / 50 / 50 |
+| Période d'alternance (phase bloquée ≥ 50 ms) | 0,593 – 0,596 s | aucune |
+| Débit à 50 %, 2 s | 4 850 hachages/s | 5 580 hachages/s (+15 %) |
+
+L'ancienne fenêtre, ouverte au lancement du processus, donnait 55,4 à 55,7 % pour le plafond dur
+seul à 50 % sur 2 s, contre 57,0 à 58,7 % avec la fenêtre corrigée. Le démarrage de Python masquait
+donc environ 2 points. Les deux passages publiés plus tôt (56,3 % en fail, 53,6 % en pass)
+mesuraient ce même mécanisme avec la fenêtre biaisée.
 
 Durées de l'arrêt local sous Windows, avec un détenteur de contexte CUDA (1 Gio) dans le conteneur et un
 quota RAM de 8 Gio, élargi pour cette raison (imputation WDDM ci-dessus). Médiane / p95, en ms :
@@ -218,12 +253,13 @@ génération continue au moment de l'arrêt), 10 essais. Médiane / p95, en ms :
 
 Lecture :
 
-- Sous Windows, le plafond CPU converge sur 10 s (50,7 %). Sur 2 s, le plafond à 50 % laisse passer
-  jusqu'à 8,6 points au-dessus. La médiane est passée sous le seuil dans ce passage (53,6 %) mais
-  l'avait franchi au précédent (56,3 % > 55 %), avec une dispersion large (IQR 4,5 points). Un passage
-  favorable ne vaut pas correction : T-046 reste ouverte. Il faut soit corriger le mécanisme Windows,
-  soit définir la fenêtre de mesure par une ADR. Changer le seuil après coup n'est pas acceptable.
-  Le plafond à 25 % ne montre pas cet écart (25,5 %).
+- Sous Windows, le plafond dur seul alterne une phase à 100 % (≈ 0,3 s) et une phase bloquée
+  jusqu'à la fin d'une période de 0,595 s. Une fenêtre de 2 s ouverte au début de la charge couvre
+  4 phases actives pour 3 bloquées. Le dépassement à 50 % (57 à 59 %) est donc intrinsèque à ce
+  mécanisme, il ne vient pas du bruit. L'affinité du job sur `ceil(% × cœurs)` processeurs supprime
+  l'alternance quand le plafond est un multiple de 100 / cœurs (25 %, 50 % sur 16 processeurs). Elle
+  la réduit sinon : 30 % donne 30,5 %. Le seuil de 2 s, fixé d'avance, n'a pas été changé. Le choix
+  du mécanisme reste soumis à l'utilisateur ([ADR-0016](adr/0016-plafond-cpu-windows.md), proposé).
 - L'étape 3 est dominée par `gc.collect()`.
 - Ces durées ne valent pas promesse (§5.3). L'étape 4 inclut la destruction du contexte CUDA par le
   pilote ; avec les poids M1, elle passe de 36 à 138 ms (médiane) et la VRAM est rendue dès la
@@ -256,6 +292,8 @@ Lecture :
 ```sh
 py -m pytest -q tests/test_host_quota.py tests/test_worker_local_stop.py tests/test_t046_report.py tests/test_vram_arena.py
 py bench/t046_quota_recette.py                    # Windows, sans GPU
+py bench/t046_quota_recette.py --only cpu --out bench/results/t046_quotas_windows11_cpu.json
+py bench/t046_cpu_window.py --series 5 --out bench/results/t046_cpu_window_windows11.json   # Windows
 py bench/t046_quota_recette.py --gpu              # + VRAM (b), (c), arrêt avec contexte CUDA (GPU libre)
 py bench/t046_quota_recette.py --gpu --qwen-m1 <poids M1>   # VRAM (b), (c) et arrêt sur un worker M1 réel
 py bench/t046_vram_worker.py <poids M1> --repeats 10 --out bench/results/t046_vram_worker_<os>.json  # GPU libre
