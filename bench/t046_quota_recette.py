@@ -493,6 +493,9 @@ def stop_scenario(repeats: int, use_gpu: bool) -> tuple[dict, Optional[dict]]:
 
 # --- worker CUDA Qwen M1 réel (launch_worker) -----------------------------------------------------
 
+PREFLIGHT_MARGIN_BYTES = 384 * MIB
+
+
 def gpu_preflight(gpu: dict) -> Optional[str]:
     """Raison de ne pas lancer un worker M1, ou ``None`` si le GPU est libre.
 
@@ -509,8 +512,11 @@ def gpu_preflight(gpu: dict) -> Optional[str]:
         s = probe()
         used.append(s.total_bytes - s.free_bytes)
         time.sleep(0.5)
-    if min(used) > display_reserve(s.total_bytes):
-        return f"VRAM occupée hors réserve d'affichage ({min(used) // MIB} Mio utilisés au minimum sur 5 s)"
+    # Marge : la part du worker hors allocateur et hors contexte mesuré (workspace cuBLAS, ~0,1-0,3 Gio)
+    # compte comme externe pour sa sonde ; un bureau juste sous la réserve le mettrait en pression.
+    if min(used) > display_reserve(s.total_bytes) - PREFLIGHT_MARGIN_BYTES:
+        return (f"VRAM du bureau trop proche de la réserve d'affichage ({min(used) // MIB} Mio utilisés au "
+                f"minimum sur 5 s, réserve {display_reserve(s.total_bytes) // MIB} Mio)")
     return None
 
 
