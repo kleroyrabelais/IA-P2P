@@ -115,3 +115,12 @@ def test_tolerance_refuses_bad_inputs(est, mes, tol, code):
     with pytest.raises(AdmissionError) as e:
         within_tolerance(est, mes, tol)
     assert e.value.code == code
+
+
+@pytest.mark.parametrize("disk, net", [(5e-324, 5e-324), (1e-3, 1e9), (1e9, 1e-3)])
+def test_computed_durations_never_infinite_or_absurd(disk, net):
+    """Des débits minuscules ou dénormalisés donnent un refus E_LIMIT, jamais inf (§0.4, §7.6)."""
+    rates = ReadyRates(disk_Bps=disk, h2d_Bps=1e9, verify_Bps=1e9, net_bps=net, init_s=1.0, warmup_s=0.1)
+    with pytest.raises(AdmissionError) as e:
+        estimate_t_ready(10**10, PartitionState.ABSENT, rates)
+    assert e.value.code is ErrorCode.E_LIMIT

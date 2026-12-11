@@ -104,8 +104,8 @@ class ReadyEstimate:
 def disk_to_device_s(size_bytes: int, rates: ReadyRates) -> float:
     n = _bytes("size_bytes", size_bytes)
     if rates.model == "serial":
-        return n / rates.disk_Bps + n / rates.h2d_Bps
-    return n / min(rates.disk_Bps, rates.h2d_Bps)
+        return _seconds("disk_to_device_s", n / rates.disk_Bps + n / rates.h2d_Bps)
+    return _seconds("disk_to_device_s", n / min(rates.disk_Bps, rates.h2d_Bps))
 
 
 def estimate_t_ready(size_bytes: int, state: PartitionState, rates: ReadyRates, *, reverify: bool = False,
@@ -134,8 +134,11 @@ def estimate_t_ready(size_bytes: int, state: PartitionState, rates: ReadyRates, 
     if state is PartitionState.ABSENT:
         if rates.net_bps is None:
             raise AdmissionError(ErrorCode.E_MALFORMED, "net_bps requis pour une partition ABSENT")
-        download = n * 8 / rates.net_bps
-    return ReadyEstimate(state, n, download, verify, disk_to_device_s(n, rates), rates.init_s, rates.warmup_s)
+        download = _seconds("download_s", n * 8 / rates.net_bps)
+    est = ReadyEstimate(state, n, download, _seconds("verify_s", verify), disk_to_device_s(n, rates),
+                        rates.init_s, rates.warmup_s)
+    _seconds("total_s", est.total_s)  # composantes calculées bornées : jamais inf ni absurde (§0.4)
+    return est
 
 
 def relative_error(estimated_s: float, measured_s: float) -> float:
