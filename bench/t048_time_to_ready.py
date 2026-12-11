@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Any, Callable, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(1, str(Path(__file__).resolve().parents[1] / "src"))  # p2pinfer du même arbre
 
 from bench.m1_common import QWEN_D, QWEN_LAYERS, QWEN_VOCAB, _run, dump_compact, e2_module  # noqa: E402
 from p2pinfer.memory import _positive_rate  # noqa: E402
@@ -423,6 +424,10 @@ def service_states() -> dict:
         raw = _run(["sc", "query", svc]) if os.name == "nt" else ""
         m = re.search(r"STATE\s*:\s*\d+\s+(\w+)", raw) if isinstance(raw, str) else None
         out[svc] = m.group(1) if m else "inconnu"
+    if os.name == "nt":  # antivirus tiers : analyse à l'accès des copies neuves (biais du froid)
+        av = _run(["powershell", "-NoProfile", "-Command", "(Get-CimInstance -Namespace root/SecurityCenter2 "
+                   "-ClassName AntiVirusProduct).displayName -join ';'"], timeout=30)
+        out["antivirus"] = av if isinstance(av, str) else "inconnu"
     return out
 
 
@@ -611,7 +616,7 @@ def _instrumented_worker(folder: str, names: list, q: Any) -> None:
             with safe_open(str(Path(folder) / file), framework="pt", device="cpu") as f:
                 for name in tensors:
                     t0 = time.perf_counter_ns()
-                    cpu = f.get_tensor(name)
+                    cpu = f.get_tensor(name).clone()  # get_tensor est paresseux (mmap) : la copie lit le disque
                     t1 = time.perf_counter_ns()
                     keep.append(cpu.to("cuda"))
                     torch.cuda.synchronize()
@@ -646,22 +651,38 @@ def run_spawn(target: Callable, args: tuple, timeout: float = 900.0) -> dict:
     return res
 
 
-def cpu_load(folder: Path, names: list[tuple[str, str]]) -> tuple[int, float]:
-    """Partie disque du chargeur (``safe_open(...).get_tensor``, sans GPU) : (octets, s)."""
+def cpu_load(folder: Path, names: list[tuple[str, str]], probe_bytes: int = 0) -> dict:
+    """Partie disque du chargeur sans GPU : ``get_tensor`` (vue mmap paresseuse) puis copie en RAM.
+
+    Dans ``load_stage``, ce sont les pages mmap lues par ``.to("cuda")`` pageable qui font l'E/S ;
+    ici une copie RAM (``clone``) joue ce rôle. L'instant où ``probe_bytes`` octets sont lus est
+    noté : le débit utile de ce début sert à estimer le reste (même méthode que le téléchargement).
+    """
     from safetensors import safe_open
 
     by_file: dict[str, list[str]] = {}
     for file, name in names:
         by_file.setdefault(file, []).append(name)
-    nbytes = 0
+    nbytes, probe_at, probe_s = 0, 0, None
     t0 = time.perf_counter_ns()
     for file, tensors in by_file.items():
         with safe_open(str(folder / file), framework="pt", device="cpu") as f:
             for name in tensors:
-                t = f.get_tensor(name)
+                t = f.get_tensor(name).clone()  # get_tensor est paresseux (mmap) : la copie force la lecture
                 nbytes += t.numel() * t.element_size()
                 del t
-    return nbytes, (time.perf_counter_ns() - t0) / 1e9
+                if probe_s is None and probe_bytes and nbytes >= probe_bytes:
+                    probe_at, probe_s = nbytes, (time.perf_counter_ns() - t0) / 1e9
+    total = (time.perf_counter_ns() - t0) / 1e9
+    return {"bytes": nbytes, "total_s": total, "probe_bytes": probe_at, "probe_s": probe_s}
+
+
+def probe_rest_verdict(r: dict) -> dict:
+    """Estimation du reste à partir du débit utile du début, comparée au reste mesuré."""
+    if not r["probe_s"] or r["probe_bytes"] >= r["bytes"]:
+        raise ValueError("sonde absente ou couvrant tout le transfert")
+    rate = r["probe_bytes"] / r["probe_s"]
+    return verdict((r["bytes"] - r["probe_bytes"]) / rate, r["total_s"] - r["probe_s"])
 
 
 # --- orchestration ------------------------------------------------------------------------------
@@ -698,7 +719,12 @@ def _warm_files(folder: Path, files: Sequence[str]) -> None:
 
 def cpu_disk_scenarios(src: Path, scratch: Path, g: dict, rng: tuple[int, int], cold_n: int, warm_n: int,
                        probe_bytes: int, log: Callable[[str], None]) -> dict:
-    """Composante disque du chargeur seule (sans GPU) : froid sur copie /J, puis tiède."""
+    """Composante disque du chargeur seule (sans GPU) : froid sur copie /J, puis tiède.
+
+    Deux estimations figées avant lecture : (A) octets / débit brut (non bufferisé à froid, lecture
+    bufferisée depuis le cache à tiède) ; (B) débit utile du chargeur sur ses ``probe_bytes``
+    premiers octets, appliqué au reste.
+    """
     files = range_files(g, *rng)
     names = range_names(g, *rng)
     nbytes = range_bytes(g, *rng)
@@ -708,38 +734,49 @@ def cpu_disk_scenarios(src: Path, scratch: Path, g: dict, rng: tuple[int, int], 
         try:
             copy_s = robocopy_unbuffered(src, work, files)
             dev = _probe_device(work, files, probe_bytes)
-            est = nbytes / dev                       # estimation figée avant la lecture
+            est = nbytes / dev                       # estimation (A) figée avant la lecture
             before = perf_info()
-            n, dt = cpu_load(work, names)
+            r = cpu_load(work, names, probe_bytes)
             after = perf_info()
-            cls = classify_cold(n / dt, dev)
-            cold_runs.append({"copy_s": copy_s, "device_Bps": dev, "estimated_s": est, "measured_s": dt,
-                              "loader_Bps": n / dt, "cache_delta_bytes": _cache_delta(before, after),
-                              "class": cls})
+            cls = classify_cold(r["bytes"] / r["total_s"], dev)
+            cold_runs.append({"copy_s": copy_s, "device_Bps": dev, "estimated_s": est, "measured_s": r["total_s"],
+                              "loader_Bps": r["bytes"] / r["total_s"], "cache_delta_bytes": _cache_delta(before, after),
+                              "class": cls, "probe_rest": probe_rest_verdict(r)})
             if cls == "froid":
-                cold.append((est, dt))
-            log(f"froid CPU {i}: {dt:.2f} s ({cls})")
+                cold.append((est, r))
+            log(f"froid CPU {i}: {r['total_s']:.2f} s ({cls})")
         finally:
             shutil.rmtree(work, ignore_errors=True)
     _warm_files(src, files)
     cached = _probe_cached(src, files, probe_bytes)
     est_w = nbytes / cached
-    warm = [cpu_load(src, names)[1] for _ in range(warm_n)]
+    warm = [cpu_load(src, names, probe_bytes) for _ in range(warm_n)]
     out: dict[str, Any] = {"range": list(rng), "bytes": nbytes, "files": files,
-                           "path": "safe_open(...).get_tensor, sans H2D (composante disque de load_stage)",
+                           "path": "safe_open(...).get_tensor(...).clone(), sans H2D (composante disque de load_stage)",
                            "cold": {"runs": cold_runs}, "warm": {"cached_Bps": cached}}
     if cold:
-        med_est = summary([e for e, _ in cold])["median"]
-        out["cold"]["measured_s"] = summary([m for _, m in cold])
-        out["cold"]["estimate_disk_unbuffered"] = verdict(med_est, out["cold"]["measured_s"]["median"])
-    out["warm"]["measured_s"] = summary(warm)
-    out["warm"]["estimate_cached"] = verdict(est_w, out["warm"]["measured_s"]["median"])
+        tot = summary([r["total_s"] for _, r in cold])
+        out["cold"]["measured_s"] = tot
+        out["cold"]["loader_Bps_median"] = nbytes / tot["median"]
+        out["cold"]["A_raw_device_rate"] = verdict(summary([e for e, _ in cold])["median"], tot["median"])
+        out["cold"]["B_loader_probe_rest_conforming"] = sum(
+            probe_rest_verdict(r)["verdict"] == "conforme" for _, r in cold)
+    wt = summary([r["total_s"] for r in warm])
+    rests = [probe_rest_verdict(r) for r in warm]
+    out["warm"].update({"measured_s": wt, "loader_Bps_median": nbytes / wt["median"],
+                        "A_raw_cached_rate": verdict(est_w, wt["median"]),
+                        "B_loader_probe_rest": {"rel_error": summary([v["rel_error"] for v in rests]),
+                                                "conforming": sum(v["verdict"] == "conforme" for v in rests)}})
     return out
 
 
 def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, ranges: dict, expected: dict,
-                  verify_Bps: float, log: Callable[[str], None]) -> dict:
-    """Calibration, tiède, chaud, froid (copie /J), purge, disque mécanique, décomposition."""
+                  verify_Bps: float, loader: dict, log: Callable[[str], None]) -> dict:
+    """Calibration, tiède, chaud, froid (copie /J), purge, disque mécanique, décomposition.
+
+    Deux estimations figées avant chaque essai : (A) débits bruts (non bufferisé ou cache) ;
+    (B) débit utile du chargeur mmap mesuré sans GPU par ``cpu_disk_scenarios`` (``loader``).
+    """
     h2d = run_spawn(_h2d_worker, (GIB,))["h2d_Bps"]
     out: dict[str, Any] = {"h2d_pageable_Bps": h2d, "scenarios": []}
     all_files = sorted({f for r in ranges.values() for f in range_files(g, *r)})
@@ -759,7 +796,7 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
         return init_of(t) + t["verify_s"] + t["load_s"] + t["warmup_s"]
 
     def record(name: str, state: PartitionState, key: str, rng: tuple[int, int], est: Any, runs: list[dict],
-               extra: dict | None = None) -> None:
+               extra: dict | None = None, est_b: Any = None) -> None:
         tot = [total_of(t) for t in runs]
         comp = {c: summary([t[c] for t in runs]) for c in ("spawn_s", "import_s", "verify_s", "cuda_init_s",
                                                             "load_s", "warmup_s")}
@@ -770,6 +807,10 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
                "median": verdict(est.total_s, summary(tot)["median"]),
                "runs_within_tolerance": sum(within_tolerance(est.total_s, x) for x in tot),
                "load_component": verdict(est.disk_to_device_s, comp["load_s"]["median"])}
+        if est_b is not None:
+            res["estimate_B"] = est_b.as_dict()
+            res["median_B"] = verdict(est_b.total_s, summary(tot)["median"])
+            res["runs_within_tolerance_B"] = sum(within_tolerance(est_b.total_s, x) for x in tot)
         res.update(extra or {})
         out["scenarios"].append(res)
         log(f"{name} {key}: {res['median']['measured_s']:.2f} s, estimé {est.total_s:.2f} s")
@@ -788,8 +829,9 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
     # Tiède (pages en standby) et chaud (CHARGÉ : forward de sonde après chargement).
     for key, rng in ranges.items():
         est = estimate_t_ready(range_bytes(g, *rng), PartitionState.EN_CACHE, rates(key, cached))
+        est_b = estimate_t_ready(range_bytes(g, *rng), PartitionState.EN_CACHE, rates(key, loader["warm"]))
         runs = [trial(src, rng, False) for _ in range(a.warm_n)]
-        record("tiede", PartitionState.EN_CACHE, key, rng, est, runs)
+        record("tiede", PartitionState.EN_CACHE, key, rng, est, runs, est_b=est_b)
     for key, rng in ranges.items():
         t = trial(src, rng, False, hot_n=a.hot_n)
         est_w = estimate_t_ready(range_bytes(g, *rng), PartitionState.CHARGE, rates(key, cached), warmup_loaded=True)
@@ -805,7 +847,7 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
         files = range_files(g, *rng)
         nb = range_bytes(g, *rng)
         vbytes = sum((src / f).stat().st_size for f in files)
-        good, checks, ests = [], [], []
+        good, checks, ests, ests_b = [], [], [], []
         for i in range(n):
             folder = folder_for(i, files)
             try:
@@ -813,8 +855,11 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
                 if reverify:  # le hachage lit le disque puis laisse les pages en cache pour le chargeur
                     r = rates(key, cached, verify=min(verify_Bps, dev))
                     est = estimate_t_ready(nb, PartitionState.EN_CACHE, r, reverify=True, verify_bytes=vbytes)
+                    rb = rates(key, loader["warm"], verify=min(verify_Bps, dev))
+                    est_b = estimate_t_ready(nb, PartitionState.EN_CACHE, rb, reverify=True, verify_bytes=vbytes)
                 else:
                     est = estimate_t_ready(nb, PartitionState.EN_CACHE, rates(key, dev))
+                    est_b = estimate_t_ready(nb, PartitionState.EN_CACHE, rates(key, loader["cold"]))
                 before = perf_info()
                 t = trial(folder, rng, reverify)
                 after = perf_info()
@@ -825,13 +870,17 @@ def gpu_scenarios(a: argparse.Namespace, src: Path, scratch: Path, g: dict, rang
                 if cls != "cache chaud suspect":
                     good.append(t)
                     ests.append(est)
+                    ests_b.append(est_b)
             finally:
                 if cleanup:
                     shutil.rmtree(folder, ignore_errors=True)
         if good:
-            est = sorted(ests, key=lambda e: e.total_s)[len(ests) // 2]  # estimation médiane (figées avant)
+            mid = len(ests) // 2  # estimations médianes (chacune figée avant son essai)
+            est = sorted(ests, key=lambda e: e.total_s)[mid]
+            est_b = sorted(ests_b, key=lambda e: e.total_s)[mid]
             record(label, PartitionState.EN_CACHE, key, rng, est, good,
-                   {"reverify": reverify, "cold_checks": checks, "verify_bytes": vbytes if reverify else 0})
+                   {"reverify": reverify, "cold_checks": checks, "verify_bytes": vbytes if reverify else 0},
+                   est_b=est_b)
         else:
             out["scenarios"].append({"scenario": label, "range_key": key, "status": "non évalué",
                                      "reason": "aucun essai classé froid", "cold_checks": checks})
@@ -899,6 +948,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("folder", type=Path)
     ap.add_argument("--scratch", type=Path, default=Path(tempfile.gettempdir()) / "p2pinfer-t048")
+    ap.add_argument("--out", type=Path, help="fichier JSON de sortie (UTF-8) ; défaut : stdout")
     ap.add_argument("--cpu-only", action="store_true", help="aucun GPU : disque, hachage, téléchargement")
     ap.add_argument("--purge-standby", action="store_true", help="admin requis ; refus explicite sinon")
     ap.add_argument("--hdd-dir", type=Path, help="dossier sur disque mécanique (~15 Go écrits)")
@@ -923,6 +973,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     scratch = _scratch_ok(a.scratch)
     if shutil.disk_usage(scratch).free < 40 * 10 ** 9:
         ap.error("moins de 40 Go libres sur --scratch")
+    sys.stderr.reconfigure(encoding="utf-8")
     log = lambda m: print(m, file=sys.stderr, flush=True)  # noqa: E731
 
     expected = json.loads(E2_RESULT.read_text(encoding="utf-8"))["shards_sha256"]
@@ -950,17 +1001,25 @@ def main(argv: Sequence[str] | None = None) -> int:
     report["probes"] = probes
     log(f"sondes : {probes}")
 
+    cpu_disk = cpu_disk_scenarios(a.folder, scratch, g, ranges["slo"], a.cold_n, a.warm_n, a.probe_bytes, log)
+    report["cpu_disk"] = cpu_disk
     if a.cpu_only:
-        report["cpu_disk"] = cpu_disk_scenarios(a.folder, scratch, g, ranges["slo"], a.cold_n,
-                                                a.warm_n, a.probe_bytes, log)
         report["gpu"] = {"status": "non évalué", "reason": "--cpu-only (GPU réservé par un autre banc)"}
     else:
-        gpu = gpu_scenarios(a, a.folder, scratch, g, ranges, expected, probes["sha256_ram_Bps"], log)
+        if "loader_Bps_median" not in cpu_disk["cold"]:
+            raise RuntimeError("aucun essai disque froid valide : estimation (B) impossible")
+        loader = {"cold": cpu_disk["cold"]["loader_Bps_median"], "warm": cpu_disk["warm"]["loader_Bps_median"]}
+        gpu = gpu_scenarios(a, a.folder, scratch, g, ranges, expected, probes["sha256_ram_Bps"], loader, log)
         report["gpu"] = gpu
         report["slo_10GB_nvme"] = slo_check(gpu["scenarios"])
-    report["cdc_6_5_comparison"] = {"probe_vs_nvme_2_5GBps": (probes["source_unbuffered_Bps"] / CDC_6_5["nvme_Bps"]
-                                                              if isinstance(probes["source_unbuffered_Bps"], float)
-                                                              else None)}
+    cmp_: dict[str, Any] = {"probe_vs_nvme_2_5GBps": (probes["source_unbuffered_Bps"] / CDC_6_5["nvme_Bps"]
+                                                      if isinstance(probes["source_unbuffered_Bps"], float) else None)}
+    if "loader_Bps_median" in cpu_disk["cold"]:
+        lb = cpu_disk["cold"]["loader_Bps_median"]
+        cmp_["cold_loader_vs_nvme_2_5GBps"] = lb / CDC_6_5["nvme_Bps"]
+        cmp_["cdc_rate_on_slo_range"] = verdict(cpu_disk["bytes"] / CDC_6_5["nvme_Bps"],
+                                                cpu_disk["cold"]["measured_s"]["median"])
+    report["cdc_6_5_comparison"] = cmp_
 
     downloads = []
     for spec in a.download:
@@ -978,7 +1037,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         ([] if a.purge_standby else [{"item": "froid du disque source lui-même",
                                       "reason": "purge standby (admin) ou redémarrage requis"}])
     report["provenance"] = light_provenance(a.folder, scratch, expected)
-    print(dump_compact(report))
+    text = dump_compact(report)
+    if a.out:
+        a.out.write_text(text + "\n", encoding="utf-8")
+    else:
+        sys.stdout.reconfigure(encoding="utf-8")  # console Windows cp1252 : « ≤ », « É »…
+        print(text)
     return 0
 
 
