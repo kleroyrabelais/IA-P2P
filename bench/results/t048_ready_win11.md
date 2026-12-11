@@ -1,8 +1,13 @@
 # T-048 : estimations de mise en service (T_ready), témoin Windows 11
 
-**Statut : partiel.** Cette passe ne mesure que le CPU, le disque et le réseau loopback. Les essais GPU (init CUDA, copie H2D, warm-up, T_ready de bout en bout, SLO de 60 s pour 10 Go) sont prêts dans le banc mais n'ont pas été lancés, parce que le GPU était pris par un autre banc. Le périmètre est un témoin Windows 11 : l'OS de référence reste Ubuntu LTS (ADR-0005). Le chemin mesuré est `bench/e2_cuda_qwen.load_stage`, c'est-à-dire safetensors en mmap puis `.to("cuda")` pageable tenseur par tenseur. Ce n'est pas le futur worker de T-037. Le téléchargement passe par un loopback bridé : ce n'est ni un LAN ni un WAN.
+**Statut : mesuré sur ce témoin Windows 11, pas sur l'OS de référence.** Deux sessions sont publiées. La première ne mesure que le CPU, le disque et le réseau loopback, car le GPU était alors pris par un autre banc. La seconde (2026-12-11, GPU libre au départ : 1,6 Gio pris par le bureau, aucun processus de calcul) refait cette passe CPU puis lance tous les essais GPU : init CUDA, copie H2D, warm-up, T_ready de bout en bout à froid, tiède et chaud, et le SLO de 60 s pour 10 Go. Le périmètre reste un témoin Windows 11 : l'OS de référence est Ubuntu LTS (ADR-0005). Le chemin mesuré est `bench/e2_cuda_qwen.load_stage`, c'est-à-dire safetensors en mmap puis `.to("cuda")` pageable tenseur par tenseur. Ce n'est pas le futur worker de T-037. Le téléchargement passe par un loopback bridé : ce n'est ni un LAN ni un WAN.
 
-Résultat brut : [`t048_ready_cpu_win11.json`](t048_ready_cpu_win11.json), produit par `bench/t048_time_to_ready.py` au commit qui publie ce fichier. Estimateur : `src/p2pinfer/ready.py`.
+Résultats bruts, produits par `bench/t048_time_to_ready.py` :
+
+- passe CPU seule : [`t048_ready_cpu_win11.json`](t048_ready_cpu_win11.json) ;
+- passe complète avec GPU : [`t048_ready_rtx5090_win11.json`](t048_ready_rtx5090_win11.json). Elle contient aussi sa propre passe CPU et ses téléchargements.
+
+Estimateur : `src/p2pinfer/ready.py`.
 
 ## Hôte
 
@@ -40,7 +45,9 @@ Plages de couches `[start, end)` lues dans les en-têtes safetensors (seuls les 
    - Sous Linux, il faudrait `posix_fadvise(POSIX_FADV_DONTNEED)` ou `drop_caches` ; non exécuté.
 6. Hachage : on ne rehache pas les 15 Go avant les mesures froides, car cela réchaufferait le cache. Les empreintes sont reprises d'E2. Les essais GPU « reverif » les revérifient, et publient à part la mise en service avec et sans revérification.
 
-## Résultats CPU / disque (plage slo, 9,95 Go)
+## Résultats CPU / disque (plage slo, 9,95 Go), première session
+
+La session GPU a refait cette passe : froid 4,44 s [4,19 ; 5,81] à 2,24 Go/s, tiède 1,49 s à 6,69 Go/s, avec les mêmes verdicts pour A (−54 % à froid). Les chiffres ci-dessous sont ceux de la première session.
 
 Deux estimations sont **figées avant** chaque lecture :
 
@@ -86,22 +93,58 @@ Ces mesures valident l'arithmétique de l'estimateur (décimal, 8 bits par octet
 | Lecture non bufferisée des copies sur C: | 4,25 à 4,44 Go/s |
 | Écriture `robocopy /J` vers C: | 9,95 Go en 3,8 à 4,2 s |
 
-## Préparé, non mesuré : essais GPU
+## Essais GPU (RTX 5090, session du 2026-12-11)
 
-`py bench/t048_time_to_ready.py H:/LLM/models/Qwen/Qwen2.5-7B-Instruct --scratch D:/t048 --out bench/results/t048_ready_rtx5090_win11.json`
+Commande : `py bench/t048_time_to_ready.py H:/LLM/models/Qwen/Qwen2.5-7B-Instruct --scratch C:/p2pinfer-t048 --out bench/results/t048_ready_rtx5090_win11.json`. Les copies froides sont faites sur C: (hors dépôt) et supprimées après chaque essai. Le dossier de travail a été vidé à la fin.
 
-Chaque essai tourne dans un sous-processus `spawn` (CUDA froid) et est découpé en : spawn, imports, vérification facultative, init CUDA, `load_stage` (disque + H2D) et warm-up (forward de 16 identifiants synthétiques, synchronisé).
+Chaque essai tourne dans un sous-processus `spawn`, donc avec CUDA froid. Il est découpé en : spawn, imports, vérification facultative, init CUDA, `load_stage` (disque, construction du modèle et H2D) et warm-up (forward de 16 identifiants synthétiques, synchronisé). Avant chaque essai, deux estimations sont **figées** :
 
-1. Sondes : H2D pageable sur 1 Gio, en sous-processus.
-2. Calibration de l'init et du warm-up, 2 runs distincts par plage.
-3. Tiède : N = 10 par plage.
-4. Chaud (CHARGÉ) : 30 forwards de sonde, plus validation du premier forward contre le warm-up estimé.
-5. Froid sur copie `/J` : N = 3 pour slo et full, puis slo avec revérification SHA contre E2.
-6. Options : `--purge-standby` (admin), `--hdd-dir` (disque mécanique, environ 15 Go écrits).
-7. Décomposition disque/H2D tenseur par tenseur. Elle est indicative, car la synchronisation la perturbe.
-8. Contrôle du SLO de 10 Go ≤ 60 s.
+- **(A)** débits bruts : sonde non bufferisée de l'appareil à froid, lecture depuis le cache à tiède, plus l'init et le warm-up calibrés sur 2 runs distincts ;
+- **(B)** même init et même warm-up, mais avec le débit utile du chargeur mmap mesuré **sans GPU** dans la même session (passe CPU : 2,24 Go/s à froid, 6,69 Go/s à tiède). Cela revient à prendre le débit déjà observé du chargeur sur ce nœud.
 
-Coût du run complet en écritures : environ 9 copies de 10 à 15 Go, soit environ 115 Go sur `--scratch`. Il faut au moins 40 Go libres.
+Correction faite avant ce run : la première tentative a échoué sur le premier essai froid avec `FileNotFoundError: config.json`. `load_stage` lit `config.json` et ouvre les quatre shards, alors que la copie froide ne contenait que les shards de la plage. La copie contient maintenant les quatre shards et `config.json` (`cold_copy_files`, testé). Seuls les tenseurs de la plage sont lus : le cache système grossit de la taille de la plage, à 0,03 % près.
+
+Sondes de la session : H2D pageable 21,5 Go/s (1 Gio) ; lecture depuis le cache 11,5 Go/s ; sonde non bufferisée de H: 4,11 Go/s ; SHA-256 0,69 Go/s.
+
+### T_ready de bout en bout
+
+| Scénario | Plage | Octets | N | Mesuré, médiane [min ; max] (s) | Estimation A | Écart A | Estimation B | Écart B | Essais dans ±25 % (A / B) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Tiède (standby) | full [0,28) | 15,23 Go | 10 | 11,53 [11,35 ; 11,93] | 8,13 | −29,5 %, **hors** | 9,08 | −21,2 % | 0 / 10 |
+| Tiède | slo [0,19) | 9,95 Go | 10 | 9,66 [8,55 ; 10,18] | 7,62 | −21,1 % | 8,24 | −14,7 % | 9 / 10 |
+| Tiède | half [0,14) | 7,62 Go | 10 | 9,23 [7,85 ; 9,46] | 7,17 | −22,3 % | 7,64 | −17,2 % | 10 / 10 |
+| Froid (copie /J sur C:) | slo | 9,95 Go | 3 | 11,55 [11,51 ; 11,57] | 8,69 | −24,7 % | 11,19 | −3,1 % | 3 / 3 |
+| Froid (copie /J) | full | 15,23 Go | 3 | 14,97 [14,91 ; 15,01] | 9,78 | −34,7 %, **hors** | 13,61 | −9,1 % | 0 / 3 |
+| Froid avec revérification SHA-256 | slo | 9,95 Go | 3 | 25,39 [25,36 ; 25,44] | 24,45 | −3,7 % | 25,07 | −1,3 % | 3 / 3 |
+
+Contrôle de froid : les 9 essais froids sont classés « froid ». Le chargeur atteint 1,57 Go/s, contre 5,0 à 5,2 Go/s pour la sonde non bufferisée. Le cache système grossit de 9,95 Go (slo) ou de 15,23 Go (full) à chaque essai.
+
+Décomposition médiane (s) :
+
+| Scénario | spawn | imports | vérif. | init CUDA | load_stage | warm-up |
+| --- | --- | --- | --- | --- | --- | --- |
+| Tiède full | 0,15 | 5,33 | 0 | 0,09 | 5,65 | 0,35 |
+| Tiède slo | 0,14 | 5,31 | 0 | 0,08 | 3,70 | 0,33 |
+| Froid slo | 0,14 | 4,66 | 0 | 0,10 | 6,30 | 0,31 |
+| Froid full | 0,14 | 4,57 | 0 | 0,09 | 9,68 | 0,46 |
+| Froid revérif. slo | 0,14 | 4,64 | 16,74 | 0,10 | 3,50 | 0,31 |
+
+### Chaud (CHARGÉ)
+
+T_ready estimé à 0. La tolérance de ±25 % ne s'applique pas. Forward de sonde (16 identifiants, 30 répétitions) : médiane 20,5 ms (full), 18,5 ms (slo), 11,6 ms (half). Premier forward après chargement, comparé au warm-up calibré : +2,2 %, +13,8 % et +6,6 %, tous conformes.
+
+### Constats
+
+1. **Avec l'estimation B, T_ready est conforme à ±25 %** dans les six scénarios mesurés (froid, tiède, revérification), en médiane comme essai par essai (39 essais sur 39). L'estimation A, fondée sur les débits bruts de l'appareil, sous-estime toujours T_ready : de −21 à −25 % sur 10 Go, de −30 à −35 % sur 15 Go.
+2. **La conformité de B tient surtout au poids fixe de l'init.** L'import de torch/transformers dans un processus neuf coûte 4,6 à 5,8 s ; il domine T_ready en cache. La composante `load_stage` seule reste **hors tolérance** avec A (−62 à −64 %) comme avec B :
+   - à froid, le débit du chargeur passe de 2,24 Go/s sans GPU à 1,57 Go/s avec GPU (−29 % sur la composante) ;
+   - à tiède, il passe de 6,7 à 2,7 Go/s (−60 %).
+   La différence vient de la construction du modèle et des copies tenseur par tenseur. La décomposition instrumentée à tiède donne 0,63 s de disque et 0,65 s de H2D pour slo, contre 3,70 s pour `load_stage`. Environ 2,4 s sont donc hors disque et hors H2D.
+   Pour l'orchestrateur, il faut estimer avec **le débit de bout en bout du chemin de chargement réel déjà observé sur ce nœud** (GPU compris), par état de cache. Le débit de l'appareil et la sonde sans GPU restent des bornes hautes. Un estimateur fondé sur la sonde sans GPU passerait sur une partition plus grosse ou avec une init plus courte (worker déjà démarré, T-037).
+3. **SLO « 10 Go en cache NVMe ≤ 60 s » : atteint.** Médianes : 11,5 s à froid, 9,7 s à tiède et 25,4 s avec revérification complète SHA-256. Le maximum observé est 25,4 s.
+4. **La revérification SHA-256 est le premier poste** : 16,7 s pour 11,7 Go de shards, sur un cœur. Elle est bien estimée (16,8 s estimées, +0,5 %).
+5. **§6.5 (2,5 Go/s NVMe) :** sur la passe CPU de cette session, le chiffre du CDC donne 3,98 s contre 4,44 s mesurées (−10 %, conforme). Avec le GPU, le chargeur froid ne fait que 1,57 Go/s, soit 0,63 × le chiffre du CDC.
+6. **Dispersion entre sessions.** La tentative interrompue du même matin, plus chargée (CPU froid à 10,5 s), donnait à tiède 12,64 / 8,66 / 7,82 s (full / slo / half), contre 11,53 / 9,66 / 9,23 s ici. La machine n'était pas au repos : autres agents, Avast actif, SysMain actif. Une recette formelle demande au moins trois sessions sur une machine calme ; une seule session complète est publiée.
 
 ## Non évalué (motifs)
 
@@ -110,4 +153,5 @@ Coût du run complet en écritures : environ 9 copies de 10 à 15 Go, soit envir
 - Froid de H: elle-même : il faut une purge standby (admin) ou un redémarrage.
 - LAN réel, seeding depuis un pair (§6.5.5) : second hôte (T-038). WAN : T-047.
 - Ubuntu LTS (ADR-0005), affichage client et annulation (§6.5.6), chemin du worker intégré (T-037).
-- Tout ce qui demande le GPU (voir la section précédente).
+- Toute autre carte que la RTX 5090, et tout autre hôte.
+- Machine au repos sur plusieurs sessions (une seule session GPU complète publiée).
