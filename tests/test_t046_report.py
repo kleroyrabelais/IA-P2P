@@ -80,7 +80,9 @@ def test_published_results(path):
     for word in ('"prompt', '"tokens"', '"token_ids', '"activation'):
         assert word not in text
     ids = {s["id"] for s in report["scenarios"]}
-    assert {"cpu_cap_25", "cpu_cap_50", "vram_display_reserve"} <= ids
+    assert {"cpu_cap_25", "cpu_cap_50"} <= ids
+    if any(s["resource"] == "vram" for s in report["scenarios"]):      # passage --only cpu : sans VRAM
+        assert "vram_display_reserve" in ids
     for s in report["scenarios"]:
         if s["verdict"] == "not_evaluated":
             assert s["reason"]
@@ -129,3 +131,38 @@ def test_refusal_kind_separates_pressure_from_arena():
     assert bench.refusal_kind(P2PError(ErrorCode.E_NO_CAPACITY, "demande 5 o > disponible 3 o")) == "E_NO_CAPACITY:arena"
     assert bench.refusal_kind(P2PError(ErrorCode.E_NO_CAPACITY, "trop de sessions")) == "E_NO_CAPACITY:other"
     assert bench.refusal_kind(P2PError(ErrorCode.E_LIMIT, "x")) == "E_LIMIT"
+
+
+def test_cpu_window_helpers():
+    import t046_cpu_window as w
+    # 100 % pendant 0,3 s puis bloqué 0,3 s, échantillons toutes les 10 ms, 1 cœur
+    samples, c = [], 0.0
+    for i in range(300):
+        t = i * 0.01
+        samples.append((t, c))
+        if (t % 0.6) < 0.3:
+            c += 0.01
+    assert abs(w.sliding_max(samples, 0.25, 1) - 100.0) < 5
+    assert abs(w.sliding_max(samples, 1.2, 1) - 50.0) < 5
+    assert abs(w.off_period(samples) - 0.6) < 0.02
+    assert w.off_period([(i * 0.01, i * 0.01) for i in range(100)]) is None   # aucune phase bloquée
+
+
+CPU_WINDOW = sorted((ROOT / "bench" / "results").glob("t046_cpu_window_*.json"))
+
+
+@pytest.mark.parametrize("path", CPU_WINDOW, ids=[p.name for p in CPU_WINDOW])
+def test_published_cpu_window_results(path):
+    raw = path.read_bytes()
+    assert len(raw) < 50_000
+    text = raw.decode("utf-8").lower()
+    for word in ('"prompt', '"tokens"', '"token_ids', '"activation'):
+        assert word not in text
+    report = json.loads(raw)
+    assert report["git_dirty"] is False and report["method"]["series"] >= 5
+    shipped = report["variants"]["hard_cap+affinity"]
+    for sid, s in shipped["summary"].items():
+        assert len(s["series_medians"]) == report["method"]["series"]
+        assert s["verdict"] == "pass", sid
+    for series in shipped["series"]:
+        assert series["other_pythons"] == []
