@@ -84,3 +84,39 @@ def test_published_results(path):
     for s in report["scenarios"]:
         if s["verdict"] == "not_evaluated":
             assert s["reason"]
+
+
+def test_schema_accepts_m1_local_stop_and_git_dirty():
+    r = minimal_report()
+    stop = {"repeats": 1, "steps": [{"step": s, "median_ms": 1.0, "p95_ms": 1.0, "iqr_ms": 0.0}
+                                    for s in bench.STOP_STEPS],
+            "total_ms": bench.dist([4.0]), "drain_roundtrip_ms": bench.dist([2.0]), "complete": 1, "orphans": 0,
+            "ports_closed": 1, "vram_released": True, "vram_free_delta_bytes": bench.dist([0.0]),
+            "gpu_context_holder": True}
+    r.update(local_stop=stop, local_stop_m1=stop, git_dirty=False)
+    jsonschema.validate(r, SCHEMA)
+    r["local_stop_m1"] = dict(stop, steps=stop["steps"][:3])     # 4 étapes exigées
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(r, SCHEMA)
+
+
+def test_qwen_m1_requires_gpu_and_weights(tmp_path):
+    with pytest.raises(SystemExit):
+        bench.main(["--qwen-m1", str(tmp_path), "--only", "vram"])
+    with pytest.raises(SystemExit):
+        bench.main(["--gpu", "--qwen-m1", str(tmp_path), "--only", "vram"])   # config.json absent
+
+
+@pytest.mark.parametrize("path", RESULTS, ids=[p.name for p in RESULTS])
+def test_published_m1_results_are_consistent(path):
+    report = json.loads(path.read_bytes())
+    assert report.get("git_dirty") is not True            # publié depuis un commit propre
+    scopes = {n["scope"] for n in report["not_evaluated"]}
+    if report.get("local_stop_m1") is not None:
+        # mesuré sur un worker M1 réel : plus déclaré non évalué
+        assert not {"vram_quota_worker_integration", "local_stop_real_cuda_worker"} & scopes
+        stop = report["local_stop_m1"]
+        assert stop["repeats"] >= 10 and stop["gpu_context_holder"]
+        ids = {s["id"]: s for s in report["scenarios"]}
+        assert {"vram_bounded_arena", "vram_external_pressure", "local_stop_m1_cuda"} <= set(ids)
+        assert "worker_alive" in ids["vram_bounded_arena"]["metrics"]

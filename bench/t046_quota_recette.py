@@ -8,6 +8,8 @@ Exemples ::
 
     py bench/t046_quota_recette.py                       # Windows : CPU, RAM, arrêt (sans GPU)
     py bench/t046_quota_recette.py --gpu                 # + VRAM (b, c) et arrêt avec contexte CUDA
+    py bench/t046_quota_recette.py --gpu --qwen-m1 H:/LLM/models/Qwen/Qwen2.5-7B-Instruct
+                                  # VRAM (b, c) et arrêt rejoués sur un worker CUDA Qwen M1 réel
     systemd-run --user --scope -p Delegate=yes python3 bench/t046_quota_recette.py   # Linux
 
 Le paquet ``p2pinfer`` est pris dans ``src/`` du dépôt. Sous Linux sans torch, seuls CPU, RAM et
@@ -163,6 +165,12 @@ def git_commit() -> Optional[str]:
     """HEAD du dépôt ; ``P2P_GIT_COMMIT`` sert quand git est absent (ex. WSL sur un worktree Windows)."""
     sha = run_text(["git", "-C", str(ROOT), "rev-parse", "HEAD"]) or os.environ.get("P2P_GIT_COMMIT")
     return sha if sha and len(sha) == 40 and all(c in "0123456789abcdef" for c in sha) else None
+
+
+def git_dirty() -> Optional[bool]:
+    """Le code suivi (``src``, ``bench``) diffère-t-il du commit mesuré ? ``None`` : git absent."""
+    out = run_text(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no", "--", "src", "bench"])
+    return None if out is None else bool(out)
 
 
 def scenario(sid: str, resource: str, quota: Any, method: str, repeats: int, metrics: dict,
@@ -483,6 +491,171 @@ def stop_scenario(repeats: int, use_gpu: bool) -> tuple[dict, Optional[dict]]:
     return sc, local
 
 
+# --- worker CUDA Qwen M1 réel (launch_worker) -----------------------------------------------------
+
+def gpu_preflight(gpu: dict) -> Optional[str]:
+    """Raison de ne pas lancer un worker M1, ou ``None`` si le GPU est libre.
+
+    Deux contrôles : processus de calcul déclarés par ``nvidia-smi`` et VRAM utilisée au-delà de
+    la réserve d'affichage (sous WDDM un processus de calcul peut ne pas être listé « C »).
+    """
+    import t046_vram_worker as vw
+    busy = vw.gpu_busy()
+    if busy:
+        return busy
+    s = nvidia_smi_probe(0)()
+    used = s.total_bytes - s.free_bytes
+    if used > display_reserve(s.total_bytes):
+        return f"VRAM occupée hors réserve d'affichage ({used // MIB} Mio utilisés)"
+    return None
+
+
+def m1_quota() -> tuple[int, Optional[int]]:
+    """Arène (poids [0, 28) + une session pleine) et plancher RAM Windows correspondant."""
+    import t046_vram_worker as vw
+    from p2pinfer.vram_arena import m1_stage_weight_bytes
+    vram = m1_stage_weight_bytes(0, 28) + vw.KV_ROOM
+    return vram, vw.windows_floor(vram)
+
+
+M1_PARTITION_NOTE = ("partition [0, 28) : une partition partielle exige un second worker sur le même GPU, "
+                     "compté comme VRAM externe par la sonde (pression permanente)")
+
+
+def m1_vram_scenarios(weights: str, repeats: int) -> list[dict]:  # pragma: no cover - exige CUDA + M1
+    """(b) arène bornée et (c) pression externe dans un worker CUDA Qwen M1 lancé par launch_worker."""
+    import t046_vram_worker as vw
+    vram, floor = m1_quota()
+    quota = {"vram_bytes": vram, "ram_bytes": floor}
+    t0 = time.monotonic()
+    wp = vw.launch(weights, 0, 28, vram, floor)
+    ready_s = time.monotonic() - t0
+    try:
+        arena = wp.ready["vram"]
+        b = vw.admission_trials(wp, repeats)
+        alive_b = wp.proc.poll() is None
+        c = vw.pressure_trials(wp, repeats)
+        alive_c = wp.proc.poll() is None
+        peak = wp.container.stats().peak_memory_bytes if wp.container is not None else None
+        stop = wp.local_stop()
+    finally:
+        wp.stop()
+    arena_m = {k: arena[k] for k in ("arena_bytes", "loaded_bytes", "kv_capacity_bytes", "allocator_fraction",
+                                     "context_bytes", "context_source")}
+    ok_b = b["pass"] and alive_b and stop["complete"]
+    sb = scenario("vram_bounded_arena", "vram", quota,
+                  "worker CUDA Qwen M1 (launch_worker, Job Object) ; arène = poids + 1 session de 4096 ; "
+                  "session A tenue, session B demandée, puis B après libération de A", repeats,
+                  {"arena": arena_m, "ready_s": round(ready_s, 1),
+                   "second_session_refused": b["second_session_refused"],
+                   "admitted_after_release": b["admitted_after_release"], "worker_alive": alive_b,
+                   "peak_job_commit_bytes": peak, "kv_reserved_after_drain_bytes": stop["kv_reserved_bytes"]},
+                  "B refusée E_NO_CAPACITY avant allocation à chaque essai, réadmise après libération, "
+                  "worker vivant", "pass" if ok_b else "fail", M1_PARTITION_NOTE)
+    if "error" in c:
+        sc = not_evaluated("vram_external_pressure", "vram", c["error"])
+    else:
+        limit = THRESHOLDS["vram_detect_max_periods"] * THRESHOLDS["vram_probe_period_s"] + 0.5
+        ok_c = c["pass"] and alive_c and c["refusal_latency_s"]["max"] <= limit
+        sc = scenario("vram_external_pressure", "vram", {**quota, "probe_period_s": THRESHOLDS["vram_probe_period_s"]},
+                      "processus CUDA externe dépassant la réserve d'affichage pendant que le worker M1 sert ; "
+                      "latence = allocation externe → 1er refus d'ouverture de session", repeats,
+                      {"hog_bytes": c["hog_bytes"], "refusal_latency_s": c["refusal_latency_s"],
+                       "refused": c["refused"], "cleared": c["cleared"], "clear_latency_s": c["clear_latency_s"],
+                       "worker_alive": alive_c},
+                      f"refus E_NO_CAPACITY ≤ {limit} s à chaque essai, admission rétablie ≤ "
+                      f"{vw.THRESHOLDS['clear_max_s']} s après départ, worker vivant", "pass" if ok_c else "fail",
+                      "latence incluant l'ouverture de session côté client")
+    return [sb, sc]
+
+
+def stop_steps(per_step: dict[str, list[float]]) -> list[dict]:
+    out = []
+    for s in STOP_STEPS:
+        d = dist(per_step[s])
+        out.append({"step": s, "median_ms": d["median"], "p95_ms": d["p95"], "iqr_ms": d["iqr"]})
+    return out
+
+
+def m1_stop_scenario(weights: str, repeats: int) -> tuple[dict, dict]:  # pragma: no cover - CUDA + M1
+    """Arrêt local en 4 étapes d'un worker CUDA portant les poids M1, en génération continue."""
+    import socket
+
+    import t046_vram_worker as vw
+    from p2pinfer.pipeline_client import PipelineClient
+    from p2pinfer.sampling import SamplingParams
+
+    vram, floor = m1_quota()
+    quota = QuotaSpec(ram_bytes=floor, vram_bytes=vram)
+    probe = nvidia_smi_probe(0)
+    tol = THRESHOLDS["vram_free_tolerance_bytes"]
+    per_step: dict[str, list[float]] = {s: [] for s in STOP_STEPS}
+    totals, roundtrips, deltas, release_s, kv_after = [], [], [], [], []
+    complete = orphans = ports_closed = released = generating = 0
+    for _ in range(repeats):
+        free_before = probe().free_bytes
+        wp = vw.launch(weights, 0, 28, vram, floor)
+        try:
+            tokens, stop_flag = [0], threading.Event()
+
+            def load() -> None:
+                try:
+                    with PipelineClient(vw.client_config(wp.port)) as c:
+                        while not stop_flag.is_set():
+                            c.generate(vw.PROMPT, 256, SamplingParams(temperature=0.0),
+                                       on_token=lambda i, t: tokens.__setitem__(0, tokens[0] + 1))
+                except (P2PError, OSError):
+                    pass
+
+            th = threading.Thread(target=load, daemon=True)
+            th.start()
+            deadline = time.monotonic() + 60
+            while tokens[0] < 4 and th.is_alive() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            generating += int(tokens[0] >= 4 and th.is_alive())
+            rep = wp.local_stop()
+            stop_flag.set()
+            th.join(30)
+        finally:
+            wp.stop()
+        complete += int(rep["complete"])
+        roundtrips.append(rep["drain_roundtrip_ms"])
+        totals.append(sum(s["duration_ms"] for s in rep["steps"]))
+        for s in rep["steps"]:
+            per_step[s["step"]].append(s["duration_ms"])
+        orphans += int(rep.get("container_active_processes") or 0)
+        kv_after.append(rep["kv_reserved_bytes"])
+        try:
+            socket.create_connection((wp.host, wp.port), timeout=1).close()
+        except OSError:
+            ports_closed += 1
+        t0 = time.monotonic()        # libération WDDM asynchrone : sondée jusqu'à 10 s
+        delta = probe().free_bytes - free_before
+        while abs(delta) > tol and time.monotonic() - t0 < 10:
+            time.sleep(0.1)
+            delta = probe().free_bytes - free_before
+        deltas.append(float(delta))
+        release_s.append(time.monotonic() - t0)
+        released += int(abs(delta) <= tol)
+    local = {"repeats": repeats, "steps": stop_steps(per_step), "total_ms": dist(totals),
+             "drain_roundtrip_ms": dist(roundtrips), "complete": complete, "orphans": orphans,
+             "ports_closed": ports_closed, "vram_released": released == repeats,
+             "vram_free_delta_bytes": dist(deltas), "gpu_context_holder": True}
+    ok = (complete == repeats and orphans == 0 and ports_closed == repeats and released == repeats
+          and generating == repeats and all(k == 0 for k in kv_after))
+    sc = scenario("local_stop_m1_cuda", "stop", quota.to_dict(),
+                  "worker CUDA Qwen M1 [0, 28) sous quota (launch_worker) en génération continue ; drain (1-3) "
+                  "puis destruction du Job Object (4) ; VRAM libre comparée à l'avant-lancement", repeats,
+                  {"total_ms": dist(totals), "complete": complete, "orphans": orphans,
+                   "ports_closed": ports_closed, "vram_released": released, "generating_at_stop": generating,
+                   "kv_reserved_after_drain_max_bytes": max(k or 0 for k in kv_after),
+                   "vram_release_wait_s": dist(release_s)},
+                  f"4 étapes complètes, 0 orphelin, port fermé, |Δ VRAM libre| ≤ {tol // MIB} Mio à chaque "
+                  "essai ; distribution publiée (aucune promesse de durée)", "pass" if ok else "fail",
+                  f"poids M1 ≈ {vram // GIB} Gio d'arène ; {M1_PARTITION_NOTE}")
+    return sc, local
+
+
 # --- rapport --------------------------------------------------------------------------------------
 
 def label(osd: dict, gpu: dict) -> str:
@@ -502,8 +675,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--gpu-repeats", type=int, default=10)
     ap.add_argument("--only", default="cpu,ram,vram,stop")
     ap.add_argument("--gpu", action="store_true", help="scénarios qui chargent le GPU (VRAM b, c ; arrêt CUDA)")
+    ap.add_argument("--qwen-m1", default=None, metavar="POIDS",
+                    help="avec --gpu : VRAM (b, c) et arrêt rejoués sur un worker CUDA Qwen M1 réel")
+    ap.add_argument("--m1-repeats", type=int, default=10)
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
+    if a.qwen_m1 and not a.gpu:
+        ap.error("--qwen-m1 exige --gpu")
+    if a.qwen_m1 and not Path(a.qwen_m1, "config.json").is_file():
+        ap.error("--qwen-m1 : dossier de poids M1 introuvable")
     if not 1 <= a.repeats <= 1000:
         ap.error("--repeats hors de [1, 1000]")
     only = set(a.only.split(","))
@@ -512,7 +692,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     caps = capabilities(plat)
     scenarios: list[dict] = []
     not_eval: list[dict] = []
-    local = None
+    local = local_m1 = None
+    m1_busy = gpu_preflight(gpu) if a.qwen_m1 and gpu.get("model") else None
+    m1 = bool(a.qwen_m1) and m1_busy is None
     if "cpu" in only:
         scenarios += cpu_scenarios(a.repeats)
         # caractérisation : même plafond sur une charge plus longue (convergence du plafond)
@@ -521,7 +703,14 @@ def main(argv: Optional[list[str]] = None) -> int:
         scenarios.append(ram_scenario(a.ram_repeats))
     if "vram" in only:
         scenarios += vram_logical_scenarios(gpu)
-        if a.gpu and gpu.get("model") and gpu.get("torch"):
+        if m1:
+            scenarios += m1_vram_scenarios(a.qwen_m1, a.m1_repeats)
+            if plat == "windows":
+                scenarios.append(vram_commit_scenario(max(1, a.gpu_repeats // 2)))
+        elif m1_busy:
+            scenarios += [not_evaluated("vram_bounded_arena", "vram", m1_busy),
+                          not_evaluated("vram_external_pressure", "vram", m1_busy)]
+        elif a.gpu and gpu.get("model") and gpu.get("torch"):
             scenarios += vram_gpu_scenarios(gpu, a.gpu_repeats)
             if plat == "windows":
                 scenarios.append(vram_commit_scenario(max(1, a.gpu_repeats // 2)))
@@ -533,6 +722,11 @@ def main(argv: Optional[list[str]] = None) -> int:
     if "stop" in only:
         sc, local = stop_scenario(a.repeats, a.gpu and bool(gpu.get("torch")))
         scenarios.append(sc)
+        if m1:
+            sc, local_m1 = m1_stop_scenario(a.qwen_m1, a.m1_repeats)
+            scenarios.append(sc)
+        elif m1_busy:
+            scenarios.append(not_evaluated("local_stop_m1_cuda", "stop", m1_busy))
     if not a.gpu:
         not_eval.append({"scope": "local_stop.vram_released", "reason": "sans --gpu : pas de contexte CUDA détenu"})
     not_eval += [
@@ -542,21 +736,31 @@ def main(argv: Optional[list[str]] = None) -> int:
         {"scope": "macos", "reason": "hors périmètre CUDA"},
         {"scope": "network_quota", "reason": "§16.5-6 : hors libellé de T-046 (pacer applicatif à recetter à part)"},
         {"scope": "temperature_quota", "reason": "§16.5-6 : hors libellé de T-046 (gouverneur §5.4 non implémenté)"},
-        {"scope": "vram_quota_worker_integration", "reason": "ce banc mesure VRAM (b) par un script torch dédié et (c) par VramGuard dans son propre processus ; l'arène bornée d'un worker CUDA Qwen M1 lancé par launch_worker est recettée par bench/t046_vram_worker.py"},
-        {"scope": "local_stop_real_cuda_worker", "reason": "arrêt mesuré sur le worker de dev CPU avec un détenteur CUDA minimal, pas sur un worker CUDA portant des poids M1"},
     ]
+    if m1:
+        not_eval.append({"scope": "vram_partial_partition_colocated",
+                         "reason": "arène d'une partition partielle non recettée sur GPU : le worker voisin du même "
+                                   "GPU est compté comme VRAM externe (aucun « committed » déclaré entre workers)"})
+    else:
+        not_eval += [
+            {"scope": "vram_quota_worker_integration", "reason": "sans --qwen-m1 : VRAM (b) mesurée par un script "
+             "torch dédié, (c) par VramGuard dans le processus du banc, pas dans un worker M1"},
+            {"scope": "local_stop_real_cuda_worker", "reason": "sans --qwen-m1 : arrêt mesuré sur le worker de dev "
+             "CPU avec un détenteur CUDA minimal, pas sur un worker CUDA portant des poids M1"},
+        ]
     if plat == "linux" and osd["wsl"]:
         not_eval.append({"scope": "linux_vram_stop_on_wsl", "reason": "résultats WSL2 : ne valent pas recette Linux native"})
-    cmd = " ".join(["py" if plat == "windows" else "python3", "bench/t046_quota_recette.py", *(argv or sys.argv[1:])])
+    args = ["<poids M1>" if x == a.qwen_m1 else x for x in (argv or sys.argv[1:])]
+    cmd = " ".join(["py" if plat == "windows" else "python3", "bench/t046_quota_recette.py", *args])
     if plat == "linux":
         cmd = "systemd-run --user --scope -p Delegate=yes " + cmd
     report = {
         "schema_version": SCHEMA_VERSION, "task": "T-046", "cdc": ["v8 §5.3", "§5.5", "§16.5-6"],
-        "git_commit": git_commit(), "os": osd, "host": host_info(), "gpu": gpu,
+        "git_commit": git_commit(), "git_dirty": git_dirty(), "os": osd, "host": host_info(), "gpu": gpu,
         "mechanisms": {r: caps[r]["mechanism"] for r in ("cpu", "ram", "vram", "stop")},
         "known_limits": {r: caps[r]["limit"] for r in ("cpu", "ram", "vram", "stop")},
         "thresholds": THRESHOLDS,
-        "scenarios": scenarios, "local_stop": local, "not_evaluated": not_eval, "commands": [cmd],
+        "scenarios": scenarios, "local_stop": local, "local_stop_m1": local_m1, "not_evaluated": not_eval, "commands": [cmd],
     }
     text = dump_compact(report)
     out = Path(a.out) if a.out else ROOT / "bench" / "results" / f"t046_quotas_{label(osd, gpu)}.json"

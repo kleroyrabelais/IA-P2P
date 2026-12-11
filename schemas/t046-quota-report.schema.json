@@ -36,6 +36,36 @@
         {"if": {"properties": {"verdict": {"const": "not_evaluated"}}},
          "then": {"required": ["reason"]}}
       ]
+    },
+    "local_stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repeats", "steps", "total_ms", "drain_roundtrip_ms", "complete", "orphans", "ports_closed",
+                   "vram_released", "gpu_context_holder"],
+      "properties": {
+        "repeats": {"type": "integer", "minimum": 1},
+        "steps": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["step", "median_ms", "p95_ms", "iqr_ms"],
+            "properties": {
+              "step": {"enum": ["close_admissions", "cancel_compute", "release_allocations", "destroy_gpu_context"]},
+              "median_ms": {"type": "number", "minimum": 0},
+              "p95_ms": {"type": "number", "minimum": 0},
+              "iqr_ms": {"type": "number", "minimum": 0}
+            }
+          }
+        },
+        "total_ms": {"$ref": "#/$defs/dist"},
+        "drain_roundtrip_ms": {"$ref": "#/$defs/dist"},
+        "complete": {"type": "integer", "minimum": 0},
+        "orphans": {"type": "integer", "minimum": 0},
+        "ports_closed": {"type": "integer", "minimum": 0},
+        "vram_released": {"type": ["boolean", "null"]},
+        "vram_free_delta_bytes": {"anyOf": [{"$ref": "#/$defs/dist"}, {"type": "null"}]},
+        "gpu_context_holder": {"type": "boolean"}
+      }
     }
   },
   "properties": {
@@ -43,6 +73,8 @@
     "task": {"const": "T-046"},
     "cdc": {"type": "array", "items": {"type": "string"}, "minItems": 1},
     "git_commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40}$"},
+    "git_dirty": {"type": ["boolean", "null"],
+                  "description": "code suivi (src, bench) modifié par rapport à git_commit lors de la mesure"},
     "os": {
       "type": "object",
       "required": ["family", "release", "build", "kernel", "wsl"],
@@ -86,36 +118,9 @@
     },
     "thresholds": {"type": "object"},
     "scenarios": {"type": "array", "items": {"$ref": "#/$defs/scenario"}, "minItems": 1},
-    "local_stop": {
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "required": ["repeats", "steps", "total_ms", "drain_roundtrip_ms", "complete", "orphans", "ports_closed",
-                   "vram_released", "gpu_context_holder"],
-      "properties": {
-        "repeats": {"type": "integer", "minimum": 1},
-        "steps": {
-          "type": "array", "minItems": 4, "maxItems": 4,
-          "items": {
-            "type": "object", "additionalProperties": false,
-            "required": ["step", "median_ms", "p95_ms", "iqr_ms"],
-            "properties": {
-              "step": {"enum": ["close_admissions", "cancel_compute", "release_allocations", "destroy_gpu_context"]},
-              "median_ms": {"type": "number", "minimum": 0},
-              "p95_ms": {"type": "number", "minimum": 0},
-              "iqr_ms": {"type": "number", "minimum": 0}
-            }
-          }
-        },
-        "total_ms": {"$ref": "#/$defs/dist"},
-        "drain_roundtrip_ms": {"$ref": "#/$defs/dist"},
-        "complete": {"type": "integer", "minimum": 0},
-        "orphans": {"type": "integer", "minimum": 0},
-        "ports_closed": {"type": "integer", "minimum": 0},
-        "vram_released": {"type": ["boolean", "null"]},
-        "vram_free_delta_bytes": {"anyOf": [{"$ref": "#/$defs/dist"}, {"type": "null"}]},
-        "gpu_context_holder": {"type": "boolean"}
-      }
-    },
+    "local_stop": {"anyOf": [{"$ref": "#/$defs/local_stop"}, {"type": "null"}]},
+    "local_stop_m1": {"anyOf": [{"$ref": "#/$defs/local_stop"}, {"type": "null"}],
+                      "description": "arrêt local d'un worker CUDA Qwen M1 réel (--qwen-m1)"},
     "not_evaluated": {
       "type": "array",
       "items": {
