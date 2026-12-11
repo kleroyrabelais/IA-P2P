@@ -542,6 +542,8 @@ def main(argv: Optional[list[str]] = None) -> int:
         {"scope": "macos", "reason": "hors périmètre CUDA"},
         {"scope": "network_quota", "reason": "§16.5-6 : hors libellé de T-046 (pacer applicatif à recetter à part)"},
         {"scope": "temperature_quota", "reason": "§16.5-6 : hors libellé de T-046 (gouverneur §5.4 non implémenté)"},
+        {"scope": "vram_quota_worker_integration", "reason": "quota VRAM non intégré au worker : VramGuard et la borne d'allocateur ne sont branchés à aucun worker (launch_worker refuse vram_bytes, E_UNSUPPORTED) ; VRAM (b) mesurée par un script torch dédié, (c) par VramGuard dans le processus du banc"},
+        {"scope": "local_stop_real_cuda_worker", "reason": "arrêt mesuré sur le worker de dev CPU avec un détenteur CUDA minimal, pas sur un worker CUDA portant des poids M1"},
     ]
     if plat == "linux" and osd["wsl"]:
         not_eval.append({"scope": "linux_vram_stop_on_wsl", "reason": "résultats WSL2 : ne valent pas recette Linux native"})

@@ -123,8 +123,8 @@ faussait la mesure de VRAM libre.
 | RAM plafond 512 Mio, 10 essais | **pass** : `MemoryError` 10/10, pic 545,0 Mo (+1,5 %) | **pass** : OOM 10/10, `memory.peak` = 512 Mio |
 | VRAM (a) refus avant allocation | **pass** : `E_NO_CAPACITY`, aucun contexte CUDA | **pass** |
 | VRAM (d) réserve d'affichage | **pass** : 3 419 091 764 o | **pass** |
-| VRAM (b) arène bornée, 10 essais | **pass** : allocation au-delà de 1 Gio refusée (`OutOfMemoryError` attrapée) 10/10, processus vivant | non évalué : torch absent |
-| VRAM (c) pression externe, 10 essais | **pass** : détection médiane 0,38 s, max 0,60 s (seuil 2,5 s), `E_NO_CAPACITY` 10/10, levée 10/10 | non évalué : torch absent |
+| VRAM (b) arène bornée, 10 essais, script torch dédié (hors worker) | **pass** : allocation au-delà de 1 Gio refusée (`OutOfMemoryError` attrapée) 10/10, processus vivant | non évalué : torch absent |
+| VRAM (c) pression externe, 10 essais, `VramGuard` dans le processus du banc (hors worker) | **pass** : détection médiane 0,38 s, max 0,60 s (seuil 2,5 s), `E_NO_CAPACITY` 10/10, levée 10/10 | non évalué : torch absent |
 | VRAM imputée au commit du job (WDDM), 5 essais | **pass** (caractérisation) : pente 1,002 octet de commit par octet device ; contexte CUDA +0,58 Go ; 1 Gio device refusé sous plafond RAM 2 Gio | sans objet |
 | Arrêt local, 30 essais en charge, sous job, détenteur CUDA de 1 Gio dans le conteneur | **pass** : 30/30 complets, 0 orphelin, port fermé 30/30, VRAM libre revenue à sa valeur initiale 30/30 (écart 0) | non évalué : torch absent |
 
@@ -152,6 +152,11 @@ Lecture :
 
 ### Non évalué, avec la raison
 
+- **Quota VRAM non intégré au worker** : `VramGuard` et la borne de l'allocateur
+  (`cap_torch_allocator`) ne sont branchés à aucun worker. `launch_worker` refuse explicitement tout
+  `vram_bytes` (`E_UNSUPPORTED`). Les lignes VRAM (b) et (c) valident les mécanismes isolément (script
+  torch dédié, `VramGuard` dans le processus du banc), pas l'arène bornée par worker de §5.5. Reste à
+  brancher ces mécanismes au worker CUDA Qwen M1 (T-037) puis à rejouer (b) et (c) via `launch_worker`.
 - **Arrêt d'un worker CUDA réel portant des poids** : le banc utilise le worker de développement CPU
   plus un détenteur CUDA minimal dans le même conteneur.
 - **VRAM et arrêt sous WSL2** : torch est absent de WSL, et rien n'a été installé.
