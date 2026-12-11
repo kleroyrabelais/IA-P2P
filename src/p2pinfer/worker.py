@@ -58,7 +58,7 @@ from p2pinfer.engine import BATCH_POLICY, ENGINE_NAME, ENGINE_VERSION, Phase as 
 from p2pinfer.engine import TorchReferenceEngine
 from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
 from p2pinfer.host_quota import STOP_STEPS, ConfinedProcess, QuotaSpec, check_ram_covers_vram, local_stop
-from p2pinfer.manifest import load_manifest, verify_manifest
+from p2pinfer.manifest import MAX_MANIFEST_BYTES, load_manifest, verify_manifest
 from p2pinfer.memory import kv_bytes, kv_bytes_per_token
 from p2pinfer.model import ModelConfig, PartitionSpec, init_state_dict
 from p2pinfer.protocol import (
@@ -518,8 +518,9 @@ class StageWorker:
                  kv_budget_bytes: Optional[int] = DEFAULT_KV_BUDGET_BYTES,
                  plan_context: Optional[int] = None, plan_concurrency: int = 1,
                  max_connections: int = MAX_CONNECTIONS,
-                 qwen_folder: Optional[Path] = None, vram_bytes: Optional[int] = None) -> None:
-        if vram_bytes is not None and qwen_folder is None:
+                 qwen_folder: Optional[Path] = None,
+                 qwen_partitions: Optional[Path] = None, vram_bytes: Optional[int] = None) -> None:
+        if vram_bytes is not None and qwen_folder is None and qwen_partitions is None:
             raise ProtocolError(ErrorCode.E_UNSUPPORTED, "quota VRAM sans objet pour le worker CPU de développement")
         cfg.validate()
         spec = PartitionSpec(start, end, has_embedding=start == 0, has_head=end == cfg.n_layers)
@@ -542,7 +543,19 @@ class StageWorker:
         self.vram = None   # arène VRAM bornée (quota T-046), worker CUDA seulement
         torch.set_num_threads(threads)
         torch.use_deterministic_algorithms(True)
-        if qwen_folder is not None:
+        if qwen_partitions is not None:
+            from p2pinfer.qwen_m1 import QwenM1Config, QwenM1Engine
+            if (cfg != QwenM1Config() or qwen_folder is not None or weights is not None
+                    or manifest is None or trusted_keys is None):
+                raise ProtocolError(ErrorCode.E_UNTRUSTED, "partitions M1 : manifeste et clés explicites requis")
+            self.vram = None if vram_bytes is None else _m1_arena(vram_bytes, start, end)  # avant les poids
+            self.engine = QwenM1Engine(qwen_partitions, start, end, kv_budget_bytes,
+                                      manifest=manifest, trusted_keys=trusted_keys, revoked_ids=revoked_ids)
+            if self.vram is not None:
+                self.engine = _bind_m1_arena(self.vram, self.engine, end - start)
+            self.fingerprint, self.manifest = self.engine.fingerprint, manifest
+            self.numeric_class = self.engine.numerical_class()
+        elif qwen_folder is not None:
             from p2pinfer.qwen_m1 import FINGERPRINT, PROFILE, QwenM1Config, QwenM1Engine
             if cfg != QwenM1Config() or any(x is not None for x in (manifest, trusted_keys, weights)) or revoked_ids:
                 raise ProtocolError(ErrorCode.E_UNSUPPORTED, "M1 exige son profil local épinglé, sans surcharge")
@@ -1341,8 +1354,8 @@ def launch_worker(seed: int, start: int, end: int, *, n_layers: Optional[int] = 
     ``quota`` : plafonds CPU / RAM appliqués par l'OS au worker et à ses descendants (Job Object
     sous Windows, cgroup v2 délégué sous Linux, voir ``p2pinfer.host_quota``). ``None`` :
     aucun confinement (comportement historique). ``quota.vram_bytes`` : arène VRAM du worker
-    CUDA (``--qwen-m1`` dans ``extra_args``), voir ``p2pinfer.vram_arena`` ; refusé
-    (``E_UNSUPPORTED``) pour le worker CPU de développement. Sous Windows, ``ram_bytes`` doit
+    CUDA (``--qwen-m1`` ou ``--qwen-partitions`` dans ``extra_args``), voir
+    ``p2pinfer.vram_arena`` ; refusé (``E_UNSUPPORTED``) pour le worker CPU de développement. Sous Windows, ``ram_bytes`` doit
     couvrir RAM hôte + VRAM + contexte CUDA (imputation WDDM), sinon ``E_LIMIT``.
     """
     vram_args: list[str] = []
@@ -1350,7 +1363,7 @@ def launch_worker(seed: int, start: int, end: int, *, n_layers: Optional[int] = 
         if not isinstance(quota, QuotaSpec):
             raise ProtocolError(ErrorCode.E_MALFORMED, "quota doit être un QuotaSpec")
         if quota.vram_bytes is not None:
-            if "--qwen-m1" not in extra_args:
+            if not {"--qwen-m1", "--qwen-partitions"} & set(extra_args):
                 raise ProtocolError(ErrorCode.E_UNSUPPORTED,
                                     "quota VRAM sans objet pour le worker CPU de développement")
             from p2pinfer.vram_arena import M1_WORKER_HOST_RAM_BYTES
@@ -1422,7 +1435,11 @@ def _watch_stdin(on_drain: Optional[Callable[[], None]] = None,
 def _load_trusted_keys(path: Path) -> dict[str, bytes]:
     """Liste de confiance : objet JSON {key_id: 64 caractères hex}."""
     try:
-        obj = json.loads(path.read_bytes()[:1 << 16].decode("utf-8"))
+        with path.open("rb") as stream:
+            data = stream.read((1 << 16) + 1)
+        if len(data) > 1 << 16:
+            raise ValueError
+        obj = json.loads(data.decode("utf-8"))
         if not isinstance(obj, dict) or not 1 <= len(obj) <= 64:
             raise ValueError
         keys = {str(k): bytes.fromhex(v) for k, v in obj.items() if isinstance(v, str)}
@@ -1450,6 +1467,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--manifest", default=None, help="manifeste signé (JSON) ; défaut : manifeste de dev")
     ap.add_argument("--trusted-keys", default=None, help="JSON {key_id: clé publique Ed25519 hex}")
     ap.add_argument("--qwen-m1", type=Path, help="dossier Qwen T-024, profil BF16 CUDA local épinglé")
+    ap.add_argument("--qwen-partitions", type=Path, help="partitions Qwen signées ; exige --manifest et --trusted-keys")
     ap.add_argument("--vram-bytes", type=int, help="arène VRAM du worker CUDA (quota T-046)")
     ap.add_argument("--no-stdin-watch", action="store_true")
     a = ap.parse_args(argv)
@@ -1466,7 +1484,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not 0 <= a.port <= 65535 or not 1 <= a.threads <= 256:
             raise _malformed("port ou threads hors bornes")
         cfg = ModelConfig(n_layers=a.n_layers, dtype=a.dtype)
-        if a.qwen_m1:
+        if a.qwen_m1 or a.qwen_partitions:
             from p2pinfer.qwen_m1 import QwenM1Config
             if a.dtype != "float32" or a.n_layers != ModelConfig().n_layers:
                 raise _malformed("--qwen-m1 fixe son dtype et son nombre de couches")
@@ -1476,12 +1494,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if a.manifest and not a.trusted_keys:
             # manifeste externe : jamais de confiance implicite en la clé de dev publique
             raise ProtocolError(ErrorCode.E_UNTRUSTED, "--manifest exige --trusted-keys")
-        manifest = load_manifest(Path(a.manifest).read_bytes()) if a.manifest else None
+        manifest = None
+        if a.manifest:
+            with Path(a.manifest).open("rb") as stream:
+                manifest = load_manifest(stream.read(MAX_MANIFEST_BYTES + 1))
         keys = _load_trusted_keys(Path(a.trusted_keys)) if a.trusted_keys else None
         w = StageWorker(cfg, a.seed, a.start, a.end, next_hop=nxt, credit=a.credit, threads=a.threads,
                         manifest=manifest, trusted_keys=keys, plan_context=a.plan_context,
                         plan_concurrency=a.plan_concurrency, qwen_folder=a.qwen_m1,
-                        vram_bytes=a.vram_bytes)
+                        qwen_partitions=a.qwen_partitions, vram_bytes=a.vram_bytes)
         host, port = w.bind(a.host, a.port)
     except P2PError as e:
         emit({"event": "error", "code": e.code.value, "message": str(e)[:_ERR_MSG_MAX]})

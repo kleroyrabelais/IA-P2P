@@ -100,6 +100,30 @@ def numerical_class():
             f"hf-{transformers.__version__}/eager/det-1/tf32-0/batch1-fixed")
 
 
+def empty_stage(start, end, raw):
+    """Code Qwen contrôlé ; paramètres meta avant affectation de poids vérifiés."""
+    numerical_class()
+    if os.environ.get("CUBLAS_WORKSPACE_CONFIG") != ":4096:8":
+        raise EngineError(ErrorCode.E_NUMERIC_CLASS, "CUBLAS_WORKSPACE_CONFIG requis avant CUDA")
+    try:
+        from transformers.models.qwen2.modeling_qwen2 import Qwen2Config, Qwen2ForCausalLM, Qwen2RotaryEmbedding
+    except ImportError:
+        raise EngineError(ErrorCode.E_UNSUPPORTED, "installer l'extra e2 pour M1") from None
+    torch.use_deterministic_algorithms(True)
+    torch.backends.cuda.matmul.allow_tf32 = False
+    hf = Qwen2Config(**{**raw, "num_hidden_layers": end - start})
+    hf._attn_implementation = "eager"
+    with torch.device("meta"):
+        model = Qwen2ForCausalLM(hf)
+    if start:
+        model.model.embed_tokens = torch.nn.Identity()
+    if end < 28:
+        model.model.norm = torch.nn.Identity()
+        model.lm_head = torch.nn.Identity()
+    model.model.rotary_emb = Qwen2RotaryEmbedding(hf, device="cuda")
+    return model
+
+
 def load_stage(folder, start, end):
     """Charge seulement [start,end), avec les mêmes formes/noyaux que T-024."""
     cfg = QwenM1Config().validate()
@@ -111,25 +135,8 @@ def load_stage(folder, start, end):
         raw = stream.read(65537)
     if hashlib.sha256(raw).hexdigest() != CONFIG_SHA:
         raise EngineError(ErrorCode.E_MANIFEST_MISMATCH, "configuration hors profil T-024")
-    numerical_class()
-    if os.environ.get("CUBLAS_WORKSPACE_CONFIG") != ":4096:8":
-        raise EngineError(ErrorCode.E_NUMERIC_CLASS, "CUBLAS_WORKSPACE_CONFIG requis avant CUDA")
-    try:
-        from safetensors import safe_open
-        from transformers.models.qwen2.modeling_qwen2 import Qwen2Config, Qwen2ForCausalLM, Qwen2RotaryEmbedding
-    except ImportError:
-        raise EngineError(ErrorCode.E_UNSUPPORTED, "installer l'extra e2 pour M1") from None
-    torch.use_deterministic_algorithms(True)
-    torch.backends.cuda.matmul.allow_tf32 = False
-    hf = Qwen2Config(**{**json.loads(raw), "num_hidden_layers": end - start})
-    hf._attn_implementation = "eager"
-    with torch.device("meta"):
-        model = Qwen2ForCausalLM(hf)
-    if start:
-        model.model.embed_tokens = torch.nn.Identity()
-    if end < 28:
-        model.model.norm = torch.nn.Identity()
-        model.lm_head = torch.nn.Identity()
+    from safetensors import safe_open
+    model = empty_stage(start, end, json.loads(raw))
     wanted = {}
     for local, param in model.named_parameters():
         parts = local.split(".")
@@ -152,7 +159,6 @@ def load_stage(folder, start, end):
         if len(state) != len(wanted):
             raise EngineError(ErrorCode.E_MANIFEST_MISMATCH, "poids M1 manquants")
         model.load_state_dict(state, assign=True)
-        model.model.rotary_emb = Qwen2RotaryEmbedding(hf, device="cuda")
     except torch.cuda.OutOfMemoryError:
         raise EngineError(ErrorCode.E_NO_CAPACITY, "VRAM insuffisante pour les poids M1") from None
     return model.eval()
@@ -203,12 +209,21 @@ class _Session:
 class QwenM1Engine:
     """Backend du worker loopback ; réservations physiques, batch 1, aucun cast entrant."""
 
-    def __init__(self, folder, start, end, kv_budget_bytes=1 << 30):
+    def __init__(self, folder, start, end, kv_budget_bytes=1 << 30, *,
+                 manifest=None, trusted_keys=None, revoked_ids=()):
         if kv_budget_bytes is None or type(kv_budget_bytes) is not int or kv_budget_bytes < 0:
             raise EngineError(ErrorCode.E_LIMIT, "budget KV M1 borné requis")
         self.cfg = QwenM1Config().validate()
         self.spec = PartitionSpec(start, end, start == 0, end == 28).validate(self.cfg)
-        self.model = load_stage(folder, start, end)
+        if manifest is None:
+            if trusted_keys is not None or revoked_ids:
+                raise EngineError(ErrorCode.E_UNTRUSTED, "manifeste signé manquant")
+            self.model = load_stage(folder, start, end)
+            self.fingerprint = FINGERPRINT
+        else:
+            from .qwen_signed import load_stage as load_signed_stage
+            self.model, self.fingerprint = load_signed_stage(folder, start, end, manifest,
+                                                            trusted_keys or {}, revoked_ids)
         self.kv_budget_bytes = kv_budget_bytes
         self._sessions = {}
         self._lock = threading.RLock()
@@ -218,7 +233,7 @@ class QwenM1Engine:
 
     def replay_identity(self):
         from p2pinfer.journal import ReplayIdentity
-        return ReplayIdentity(self.cfg, self.spec, FINGERPRINT, self.numerical_class())
+        return ReplayIdentity(self.cfg, self.spec, self.fingerprint, self.numerical_class())
 
     def kv_reserve(self, session_id, max_context):
         if not isinstance(session_id, str) or not 1 <= len(session_id) <= 128:

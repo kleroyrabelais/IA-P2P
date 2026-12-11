@@ -13,10 +13,9 @@ fixes déclarés. La copie des poids liés (tête qui dépend de l'embedding) es
 dernier hôte s'il ne porte pas l'embedding. ``memory.margin_bytes`` n'est pas ajouté : la
 marge relative (≥ 10 %, §10.1) la remplace, pour ne pas compter deux marges.
 
-``--launch`` démarre les workers sur loopback selon le plan (modèle de développement à graine
-uniquement : le chargement de partitions réelles par le worker n'existe pas encore), génère
-quelques tokens et compare à la génération monolithique. Il n'invente aucune coupure : il lance
-exactement les plages du plan.
+``--launch`` démarre les workers sur loopback selon le plan (modèle de développement à graine,
+ou M1 signé avec ``--qwen-partitions``), génère quelques tokens et compare à la génération
+monolithique. Il lance exactement les plages du plan.
 
 Exemple ::
 
@@ -362,6 +361,67 @@ def run_loopback(plan: Mapping[str, Any], manifest: Mapping[str, Any], seed: int
             w.stop()
 
 
+def run_signed_loopback(plan, manifest, keys, folder, prompt, tokens):
+    """Exécute le M1 signé : témoin monolithe, puis plages exactes du plan."""
+    import tempfile
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from p2pinfer.pipeline_client import PipelineClient, PipelineConfig
+    from p2pinfer.qwen_m1 import QwenM1Config, numerical_class
+    from p2pinfer.qwen_signed import validate
+    from p2pinfer.sampling import SamplingParams
+    from p2pinfer.worker import launch_worker
+    fingerprint, _ = validate(manifest, keys, 0, 28)
+    cfg = QwenM1Config()
+    ranges = launch_ranges(plan)
+    if plan["manifest_sha256"] != fingerprint or not ranges or ranges[0][0] != 0 or ranges[-1][1] != 28:
+        raise _malformed("plan distinct du manifeste M1")
+    if any(a[1] != b[0] for a, b in zip(ranges, ranges[1:])):
+        raise _malformed("plages de plan non contiguës")
+    for start, end in ranges:
+        validate(manifest, keys, start, end)
+    if (type(plan["context"]) is not int or not 1 <= plan["context"] <= cfg.max_context
+            or type(plan["concurrency"]) is not int or not 1 <= plan["concurrency"] <= MAX_CONCURRENCY):
+        raise _malformed("contexte ou concurrence du plan invalide")
+    if (not 1 <= len(prompt) <= MAX_PROMPT_TOKENS or type(tokens) is not int or not 1 <= tokens <= MAX_CHECK_TOKENS
+            or any(type(t) is not int or not 0 <= t < cfg.vocab_size for t in prompt)):
+        raise _malformed("entrée de génération M1 invalide")
+    if len(prompt) + tokens - 1 > plan["context"]:
+        raise AdmissionError(ErrorCode.E_LIMIT, "génération au-delà du contexte planifié")
+    ncls = numerical_class()
+    with tempfile.TemporaryDirectory(prefix="p2pinfer-plan-") as temp:
+        root = Path(temp)
+        mp, kp = root / "manifest.json", root / "keys.json"
+        mp.write_text(json.dumps(manifest), encoding="utf-8")
+        public = {k: (v if isinstance(v, bytes) else v.public_bytes(Encoding.Raw, PublicFormat.Raw)).hex()
+                  for k, v in keys.items()}
+        kp.write_text(json.dumps(public), encoding="utf-8")
+        extra = ("--qwen-partitions", str(Path(folder).resolve()), "--manifest", str(mp),
+                 "--trusted-keys", str(kp), "--plan-context", str(plan["context"]),
+                 "--plan-concurrency", str(plan["concurrency"]))
+
+        def generate(selected):
+            workers = []
+            try:
+                nxt = None
+                for start, end in reversed(selected):
+                    w = launch_worker(0, start, end, next_hop=nxt, timeout_s=600, extra_args=extra)
+                    workers.append(w)
+                    nxt = (w.host, w.port)
+                with PipelineClient(PipelineConfig(cfg, fingerprint, ncls, workers[-1].port,
+                                                    timeout_s=120)) as client:
+                    return client.generate(list(prompt), tokens, SamplingParams(temperature=0.0),
+                                           session_id=bytes(range(16))).tokens
+            finally:
+                for w in workers:
+                    w.stop()
+        reference = generate([(0, 28)])
+        actual = generate(ranges)
+    return {"stages": [{"host_id": s["host_id"], "layer_range": list(r)}
+                        for s, r in zip(plan["slices"], ranges)],
+            "generated_tokens": len(actual), "identical_to_monolithic": actual == reference,
+            "signed_partitions": True}
+
+
 # --------------------------------------------------------------------------- CLI
 
 
@@ -436,11 +496,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--m2", action="store_true", help="verdict M2 v9 (§1.6) : aucun hôte seul suffisant")
     ap.add_argument("--output", help="écrire le plan JSON dans ce fichier (sinon sortie standard)")
     ap.add_argument("--launch", action="store_true", help="lancer la chaîne sur loopback (modèle de dev)")
+    ap.add_argument("--qwen-partitions", type=Path, help="répertoire de partitions M1 signées pour --launch")
     ap.add_argument("--seed", type=int, help="graine des poids du modèle de dev (requise par --launch)")
     ap.add_argument("--prompt", default="1,2,3,4,5")
     ap.add_argument("--tokens", type=int, default=8)
     a = ap.parse_args(argv)
-    if a.launch and a.seed is None:
+    if a.qwen_partitions is not None and (not a.launch or a.seed is not None):
+        ap.error("--qwen-partitions exige --launch et exclut --seed")
+    if a.launch and a.seed is None and a.qwen_partitions is None:
         ap.error("--launch exige --seed")
     if not 1 <= a.tokens <= MAX_CHECK_TOKENS:
         ap.error(f"--tokens hors de [1, {MAX_CHECK_TOKENS}]")
@@ -456,7 +519,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             prompt = _prompt(a.prompt)
             if not ok:
                 raise AdmissionError(ErrorCode.E_NO_CAPACITY, "plan refusé : aucun worker lancé")
-            plan["launch"] = run_loopback(plan, manifest, a.seed, prompt, a.tokens)
+            if a.qwen_partitions is not None:
+                plan["launch"] = run_signed_loopback(plan, manifest, keys, a.qwen_partitions, prompt, a.tokens)
+            else:
+                plan["launch"] = run_loopback(plan, manifest, a.seed, prompt, a.tokens)
             ok = plan["launch"]["identical_to_monolithic"]
         if a.output:
             try:

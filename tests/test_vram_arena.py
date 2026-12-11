@@ -350,6 +350,61 @@ def test_qwen_stage_worker_applies_arena_before_weights_and_leases_kv(monkeypatc
         arena.stop()
 
 
+
+def test_launch_worker_passes_vram_arena_to_signed_partitions_worker(monkeypatch):
+    seen = capture_spawn(monkeypatch)
+    with pytest.raises(Spawned):
+        wk.launch_worker(0, 0, 28, extra_args=["--qwen-partitions", "unused", "--manifest", "m.json",
+                                               "--trusted-keys", "k.json"],
+                         quota=QuotaSpec(vram_bytes=17 * GIB))
+    i = seen["args"].index("--vram-bytes")
+    assert seen["args"][i + 1] == str(17 * GIB)
+
+
+def test_signed_partitions_worker_refuses_missing_keys_before_arena(monkeypatch):
+    monkeypatch.setattr(wk, "_m1_arena", lambda *a: pytest.fail("arène avant validation"))
+    with pytest.raises(P2PError) as e:
+        wk.StageWorker(q.QwenM1Config(), 0, 26, 28, qwen_partitions="unused", vram_bytes=8 * GIB)
+    assert code(e) is ErrorCode.E_UNTRUSTED
+
+
+def test_signed_partitions_worker_applies_arena_before_weights_and_leases_kv(monkeypatch):
+    pytest.importorskip("transformers")
+    import p2pinfer.qwen_signed as qs
+    order = []
+    arena, calls = make_arena(vram=8 * GIB, weights=GIB, loaded=GIB)
+    real_cap = arena.allocator_cap
+    arena.allocator_cap = lambda n: (order.append("cap"), real_cap(n))[1]
+
+    def fake_arena(vram_bytes, start, end):
+        assert (vram_bytes, start, end) == (8 * GIB, 26, 28)
+        arena.apply()
+        return arena
+
+    def fake_signed_load(folder, start, end, manifest, keys, revoked):
+        order.append("weights")
+        assert (manifest, keys) == ("manifeste", {"k": b"x"})
+        return SimpleNamespace(model=None, lm_head=None), "fp-signe"
+
+    original_cache = q._cache
+    monkeypatch.setattr(q, "_cache", lambda n, c, d: original_cache(n, c, "cpu"))
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda: None)
+    monkeypatch.setattr(q, "numerical_class", lambda: "fake-m1")
+    monkeypatch.setattr(qs, "load_stage", fake_signed_load)
+    monkeypatch.setattr(wk, "_m1_arena", fake_arena)
+    w = wk.StageWorker(q.QwenM1Config(), 0, 26, 28, qwen_partitions="unused", manifest="manifeste",
+                       trusted_keys={"k": b"x"}, vram_bytes=8 * GIB, kv_budget_bytes=64 * GIB)
+    try:
+        assert order == ["cap", "weights"] and w.fingerprint == "fp-signe"
+        assert w.vram is arena and arena.kv_capacity_bytes == 7 * GIB
+        s = wk._StageSession("c1-00", None, 4096)
+        w.reserve_session(s)
+        assert arena.guard.budget.used() == m1_kv_bytes(2, 4096)
+        w.engine.kv_release(s.key)
+        assert arena.guard.budget.used() == 0
+    finally:
+        arena.stop()
+
 # --- résultat publié ------------------------------------------------------------------------------
 
 def test_published_worker_vram_results_are_compact_and_pass():

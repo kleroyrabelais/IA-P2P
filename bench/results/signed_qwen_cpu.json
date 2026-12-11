@@ -1,0 +1,93 @@
+{
+  "scope": "CPU signed publication and source roundtrip",
+  "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+  "partitions_verified": 30,
+  "tensors_bit_exact": 339,
+  "weights_bytes": 15231233024,
+  "signature_verified": true,
+  "plan": {
+    "plan_schema_version": 1,
+    "model_id": "local/Qwen2.5-7B-Instruct",
+    "model_revision": "t053-local",
+    "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+    "context": 24,
+    "concurrency": 1,
+    "margin": "1/10",
+    "hosts": [
+      {
+        "host_id": "local-a",
+        "budget_bytes": 11596411699
+      },
+      {
+        "host_id": "local-b",
+        "budget_bytes": 11596411699
+      }
+    ],
+    "feasible": true,
+    "slices": [
+      {
+        "host_id": "local-a",
+        "partitions": [
+          "embedding",
+          "block-0000-0001",
+          "block-0001-0002",
+          "block-0002-0003",
+          "block-0003-0004",
+          "block-0004-0005",
+          "block-0005-0006",
+          "block-0006-0007",
+          "block-0007-0008",
+          "block-0008-0009",
+          "block-0009-0010",
+          "block-0010-0011",
+          "block-0011-0012",
+          "block-0012-0013",
+          "block-0013-0014",
+          "block-0014-0015",
+          "block-0015-0016",
+          "block-0016-0017"
+        ],
+        "layer_range": [
+          0,
+          17
+        ],
+        "has_embedding": true,
+        "has_head": false,
+        "tied_copy": false,
+        "subtotal_bytes": 10088579128,
+        "margin_bytes": 1008857913,
+        "total_bytes": 11097437041,
+        "budget_bytes": 11596411699
+      },
+      {
+        "host_id": "local-b",
+        "partitions": [
+          "block-0017-0018",
+          "block-0018-0019",
+          "block-0019-0020",
+          "block-0020-0021",
+          "block-0021-0022",
+          "block-0022-0023",
+          "block-0023-0024",
+          "block-0024-0025",
+          "block-0025-0026",
+          "block-0026-0027",
+          "block-0027-0028",
+          "output-head"
+        ],
+        "layer_range": [
+          17,
+          28
+        ],
+        "has_embedding": false,
+        "has_head": true,
+        "tied_copy": false,
+        "subtotal_bytes": 7291583456,
+        "margin_bytes": 729158346,
+        "total_bytes": 8020741802,
+        "budget_bytes": 11596411699
+      }
+    ],
+    "reasons": []
+  }
+}
