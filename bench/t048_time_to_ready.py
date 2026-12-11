@@ -1039,7 +1039,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     report["provenance"] = light_provenance(a.folder, scratch, expected)
     text = dump_compact(report)
     if a.out:
-        a.out.write_text(text + "\n", encoding="utf-8")
+        a.out.write_text(text + "\n", encoding="utf-8", newline="\n")
     else:
         sys.stdout.reconfigure(encoding="utf-8")  # console Windows cp1252 : « ≤ », « É »…
         print(text)
