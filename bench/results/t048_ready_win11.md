@@ -1,11 +1,12 @@
 # T-048 : estimations de mise en service (T_ready), témoin Windows 11
 
-**Statut : mesuré sur ce témoin Windows 11, pas sur l'OS de référence.** Deux sessions sont publiées. La première ne mesure que le CPU, le disque et le réseau loopback, car le GPU était alors pris par un autre banc. La seconde (2026-12-11, GPU libre au départ : 1,6 Gio pris par le bureau, aucun processus de calcul) refait cette passe CPU puis lance tous les essais GPU : init CUDA, copie H2D, warm-up, T_ready de bout en bout à froid, tiède et chaud, et le SLO de 60 s pour 10 Go. Le périmètre reste un témoin Windows 11 : l'OS de référence est Ubuntu LTS (ADR-0005). Le chemin mesuré est `bench/e2_cuda_qwen.load_stage`, c'est-à-dire safetensors en mmap puis `.to("cuda")` pageable tenseur par tenseur. Ce n'est pas le futur worker de T-037. Le téléchargement passe par un loopback bridé : ce n'est ni un LAN ni un WAN.
+**Statut : exploratoire, PARTIEL.** Mesuré sur ce témoin Windows 11 en une seule session GPU, machine non au repos ; pas sur l'OS de référence, pas de recette (≥ 3 sessions sur machine calme). Une revue a requalifié les conclusions sur l'estimation B (section « Réanalyse après revue »). Deux sessions sont publiées. La première ne mesure que le CPU, le disque et le réseau loopback, car le GPU était alors pris par un autre banc. La seconde (2026-12-11, GPU libre au départ : 1,6 Gio pris par le bureau, aucun processus de calcul) refait cette passe CPU puis lance tous les essais GPU : init CUDA, copie H2D, warm-up, T_ready de bout en bout à froid, tiède et chaud, et le SLO de 60 s pour 10 Go. Le périmètre reste un témoin Windows 11 : l'OS de référence est Ubuntu LTS (ADR-0005). Le chemin mesuré est `bench/e2_cuda_qwen.load_stage`, c'est-à-dire safetensors en mmap puis `.to("cuda")` pageable tenseur par tenseur. Ce n'est pas le futur worker de T-037. Le téléchargement passe par un loopback bridé : ce n'est ni un LAN ni un WAN.
 
 Résultats bruts, produits par `bench/t048_time_to_ready.py` :
 
 - passe CPU seule : [`t048_ready_cpu_win11.json`](t048_ready_cpu_win11.json) ;
-- passe complète avec GPU : [`t048_ready_rtx5090_win11.json`](t048_ready_rtx5090_win11.json). Elle contient aussi sa propre passe CPU et ses téléchargements.
+- passe complète avec GPU : [`t048_ready_rtx5090_win11.json`](t048_ready_rtx5090_win11.json). Elle contient aussi sa propre passe CPU et ses téléchargements ;
+- réanalyse sans nouvelle mesure (erreur par composante, B avec le débit d'une autre session) : [`t048_ready_reanalysis_win11.json`](t048_ready_reanalysis_win11.json), produite par `bench/t048_reanalyze.py`.
 
 Estimateur : `src/p2pinfer/ready.py`.
 
@@ -65,7 +66,7 @@ Constats :
 
 - **Le débit brut de l'appareil ne permet pas d'estimer ce chargeur.** Le chemin mmap avec fautes de page n'atteint que 40 % environ du débit séquentiel non bufferisé, et 50 % environ du débit de lecture depuis le cache. Une estimation fondée sur le débit annoncé ou sondé de l'appareil sous-estime T_ready d'un facteur 2 à 2,5.
 - **La sonde « premier Gio » (B) ne fonctionne pas non plus.** Le premier Gio correspond essentiellement au tenseur d'embedding (1,09 Go d'un seul bloc), qui est plus rapide que les tenseurs de couches. Le premier essai froid montre l'effet inverse (+287 %), attribué à l'ouverture de la copie neuve, et peut-être à l'antivirus.
-- **Correction proposée** pour l'orchestrateur : estimer avec le **débit utile historique du chargeur sur ce nœud**, par état de cache. C'est ce que fait l'estimation B des essais GPU, à partir des médianes ci-dessus. Le débit de l'appareil doit rester une simple borne supérieure.
+- **Correction proposée** pour l'orchestrateur : estimer avec le **débit utile historique du chargeur sur ce nœud**, par état de cache. L'estimation B des essais GPU n'en est qu'une approximation : elle prend le débit de la passe CPU de **la même session**, quelques minutes avant. Sa tenue avec un débit d'une autre session est examinée dans la réanalyse. Le débit de l'appareil doit rester une simple borne supérieure.
 - **Comparaison au §6.5** (2,5 Go/s pour un NVMe, soit environ 4 s pour 10 Go) :
   - le chargeur froid mesuré fait 0,69 × 2,5 Go/s ;
   - le chiffre du CDC appliqué à 9,95 Go donne 3,98 s, contre 5,77 s mesurées (−31 %, hors tolérance) ;
@@ -100,7 +101,9 @@ Commande : `py bench/t048_time_to_ready.py H:/LLM/models/Qwen/Qwen2.5-7B-Instruc
 Chaque essai tourne dans un sous-processus `spawn`, donc avec CUDA froid. Il est découpé en : spawn, imports, vérification facultative, init CUDA, `load_stage` (disque, construction du modèle et H2D) et warm-up (forward de 16 identifiants synthétiques, synchronisé). Avant chaque essai, deux estimations sont **figées** :
 
 - **(A)** débits bruts : sonde non bufferisée de l'appareil à froid, lecture depuis le cache à tiède, plus l'init et le warm-up calibrés sur 2 runs distincts ;
-- **(B)** même init et même warm-up, mais avec le débit utile du chargeur mmap mesuré **sans GPU** dans la même session (passe CPU : 2,24 Go/s à froid, 6,69 Go/s à tiède). Cela revient à prendre le débit déjà observé du chargeur sur ce nœud.
+- **(B)** même init et même warm-up, mais avec le débit utile du chargeur mmap mesuré **sans GPU** dans la même session, quelques minutes avant (passe CPU : 2,24 Go/s à froid, 6,69 Go/s à tiède). Ce n'est **pas** un débit historique pris dans une autre session ; voir la réanalyse.
+
+L'init et le warm-up sont calibrés sur **2 runs seulement**, à tiède, en début de session. Le banc calibre désormais sur 5 runs par défaut (`--calib-n`) et accepte `--loader-history` pour prendre les débits de B dans une session antérieure ; ces options n'ont pas servi au run publié.
 
 Correction faite avant ce run : la première tentative a échoué sur le premier essai froid avec `FileNotFoundError: config.json`. `load_stage` lit `config.json` et ouvre les quatre shards, alors que la copie froide ne contenait que les shards de la plage. La copie contient maintenant les quatre shards et `config.json` (`cold_copy_files`, testé). Seuls les tenseurs de la plage sont lus : le cache système grossit de la taille de la plage, à 0,03 % près.
 
@@ -135,16 +138,49 @@ T_ready estimé à 0. La tolérance de ±25 % ne s'applique pas. Forward de sond
 
 ### Constats
 
-1. **Avec l'estimation B, T_ready est conforme à ±25 %** dans les six scénarios mesurés (froid, tiède, revérification), en médiane comme essai par essai (39 essais sur 39). L'estimation A, fondée sur les débits bruts de l'appareil, sous-estime toujours T_ready : de −21 à −25 % sur 10 Go, de −30 à −35 % sur 15 Go.
-2. **La conformité de B tient surtout au poids fixe de l'init.** L'import de torch/transformers dans un processus neuf coûte 4,6 à 5,8 s ; il domine T_ready en cache. La composante `load_stage` seule reste **hors tolérance** avec A (−62 à −64 %) comme avec B :
-   - à froid, le débit du chargeur passe de 2,24 Go/s sans GPU à 1,57 Go/s avec GPU (−29 % sur la composante) ;
+1. **Avec l'estimation B, le total T_ready tombe dans ±25 %** dans les six scénarios mesurés (froid, tiède, revérification), en médiane comme essai par essai (39 essais sur 39). **C'est une conformité du total, obtenue en partie par compensation d'erreurs, et non une validation de l'estimateur** (voir la réanalyse) : à froid, l'init calibrée surestime de +20 à +22 % pendant que le chargement sous-estime de −22 %. L'estimation A, fondée sur les débits bruts de l'appareil, sous-estime toujours T_ready : de −21 à −25 % sur 10 Go, de −30 à −35 % sur 15 Go.
+2. **Composante `load_stage` seule.** Avec A, elle est hors tolérance partout (−62 à −64 %). Avec B, elle est **dans** ±25 % à froid (−22,2 % slo, −22,4 % full) et **hors** tolérance à tiède (−47 à −48 %) et en revérification (−44 %, chargeur depuis le cache). Les débits observés :
+   - à froid, le chargeur passe de 2,24 Go/s sans GPU à 1,57 Go/s avec GPU ;
    - à tiède, il passe de 6,7 à 2,7 Go/s (−60 %).
-   La différence vient de la construction du modèle et des copies tenseur par tenseur. La décomposition instrumentée à tiède donne 0,63 s de disque et 0,65 s de H2D pour slo, contre 3,70 s pour `load_stage`. Environ 2,4 s sont donc hors disque et hors H2D.
-   Pour l'orchestrateur, il faut estimer avec **le débit de bout en bout du chemin de chargement réel déjà observé sur ce nœud** (GPU compris), par état de cache. Le débit de l'appareil et la sonde sans GPU restent des bornes hautes. Un estimateur fondé sur la sonde sans GPU passerait sur une partition plus grosse ou avec une init plus courte (worker déjà démarré, T-037).
+   À tiède, la décomposition instrumentée donne 0,63 s de disque et 0,65 s de H2D pour slo, contre 3,70 s pour `load_stage`. Environ 2,4 s sont donc hors disque et hors H2D (construction du modèle, copies tenseur par tenseur).
+   L'import de torch/transformers dans un processus neuf (4,6 à 5,8 s) domine T_ready en cache ; c'est ce poids fixe qui absorbe l'erreur de chargement à tiède. Pour l'orchestrateur, il faut estimer avec **le débit de bout en bout du chemin de chargement réel déjà observé sur ce nœud** (GPU compris), par état de cache, et une init mesurée elle aussi. Le débit de l'appareil et la sonde sans GPU restent des bornes hautes. Un estimateur fondé sur la sonde sans GPU échouerait sur une partition plus grosse ou avec une init plus courte (worker déjà démarré, T-037).
 3. **SLO « 10 Go en cache NVMe ≤ 60 s » : atteint.** Médianes : 11,5 s à froid, 9,7 s à tiède et 25,4 s avec revérification complète SHA-256. Le maximum observé est 25,4 s.
 4. **La revérification SHA-256 est le premier poste** : 16,7 s pour 11,7 Go de shards, sur un cœur. Elle est bien estimée (16,8 s estimées, +0,5 %).
 5. **§6.5 (2,5 Go/s NVMe) :** sur la passe CPU de cette session, le chiffre du CDC donne 3,98 s contre 4,44 s mesurées (−10 %, conforme). Avec le GPU, le chargeur froid ne fait que 1,57 Go/s, soit 0,63 × le chiffre du CDC.
-6. **Dispersion entre sessions.** La tentative interrompue du même matin, plus chargée (CPU froid à 10,5 s), donnait à tiède 12,64 / 8,66 / 7,82 s (full / slo / half), contre 11,53 / 9,66 / 9,23 s ici. La machine n'était pas au repos : autres agents, Avast actif, SysMain actif. Une recette formelle demande au moins trois sessions sur une machine calme ; une seule session complète est publiée.
+6. **Dispersion entre sessions.** La tentative interrompue du même matin, plus chargée (CPU froid à 10,5 s), donnait à tiède 12,64 / 8,66 / 7,82 s (full / slo / half), contre 11,53 / 9,66 / 9,23 s ici. La machine n'était pas au repos : autres agents, Avast actif, SysMain actif. Une recette formelle demande au moins trois sessions sur une machine calme ; une seule session complète est publiée. **Ces résultats sont donc exploratoires** et la tâche reste partielle.
+
+### Réanalyse après revue (sans nouvelle mesure)
+
+Source : [`t048_ready_reanalysis_win11.json`](t048_ready_reanalysis_win11.json). L'init mesurée est la somme des médianes spawn + imports + init CUDA (approximation de la médiane de la somme). Les essais GPU n'ont pas été relancés : la machine n'est pas au repos (autres agents actifs en parallèle), un nouveau run n'aurait pas eu plus de valeur de recette.
+
+**Erreur par composante (estimé − mesuré, médianes).** A et B partagent l'init et le warm-up ; seule la composante chargement diffère.
+
+| Scénario | Init (calib. n = 2) | Chargement A | Chargement B | Warm-up | Total B |
+| --- | --- | --- | --- | --- | --- |
+| Tiède full | +3,1 % (+0,17 s) | −64,0 % | −47,2 % (−2,66 s) | −0,5 % | −21,2 % |
+| Tiède slo | +7,5 % (+0,41 s) | −64,1 % | −47,3 % (−1,75 s) | +4,1 % | −14,7 % |
+| Tiède half | −2,9 % (−0,18 s) | −64,5 % | −47,9 % (−1,37 s) | −0,1 % | −17,2 % |
+| Froid slo | **+21,4 %** (+1,05 s) | −61,8 % | −22,2 % (−1,40 s) | +10,8 % | −3,1 % |
+| Froid full | **+19,7 %** (+0,95 s) | −61,9 % | −22,4 % (−2,17 s) | −24,6 % | −9,1 % |
+| Froid revérif. slo | **+22,0 %** (+1,07 s) | −62,0 % | −44,2 % (−1,55 s) | +11,1 % | −1,3 % |
+
+Revérification : composante SHA-256 +0,5 %. Constats :
+
+- **À froid, le total B est juste par compensation** : l'init surestime d'environ +1 s, le chargement sous-estime de −1,4 à −2,2 s. Le net reste de −0,3 à −1,3 s. À tiède, l'init est juste (−3 à +8 %) et c'est son seul poids (5,5 à 6 s) qui garde le total dans la tolérance malgré un chargement à −47 %.
+- **L'init n'est pas stable dans la session.** Calibrée à 5,75–5,95 s (2 runs, tiède, début de session), elle vaut 5,53–6,00 s dans les essais tièdes (n = 10 par plage) mais 4,80–4,90 s dans les essais froids, lancés plus tard. L'état du cache des poids ne touche pas l'import de torch ; l'écart vient plus probablement de la charge variable de la machine. Davantage de runs de calibration en début de session ne l'aurait donc pas forcément corrigé : il faut une init mesurée près de l'essai, ou un worker déjà démarré (T-037).
+
+**B avec le débit d'une autre session.** On remplace le débit du chargeur par celui de la passe CPU de la première session (`t048_ready_cpu_win11.json` : 1,72 Go/s à froid, 5,61 Go/s à tiède), le reste de l'estimation étant inchangé :
+
+| Scénario | Débit B (même session → autre session) | Total B | Essais dans ±25 % | Plage de débits gardant B dans ±25 % |
+| --- | --- | --- | --- | --- |
+| Tiède full | 6,69 → 5,61 Go/s | −17,4 % | 10 / 10 | 2,00 à 8,26 Go/s |
+| Tiède slo | 6,69 → 5,61 | −11,7 % | 10 / 10 | 1,87 à 20,3 |
+| Tiède half | 6,69 → 5,61 | −14,8 % | 10 / 10 | 1,51 à 18,3 |
+| Froid slo | 2,24 → 1,72 | +8,4 % | 3 / 3 | 1,29 à 5,21 |
+| Froid full | 2,24 → 1,72 | +4,4 % | 3 / 3 | 1,28 à 3,44 |
+| Froid revérif. slo | 6,69 → 5,61 | −0,1 % | 3 / 3 | ≥ 1,22 (pas de borne haute) |
+
+Avec ce débit-là, B reste conforme, et la composante chargement à froid devient presque exacte (−1,2 % et −1,5 %), car 1,72 Go/s sans GPU est proche des 1,57 Go/s observés avec GPU. Mais c'est **un seul** autre point. Les médianes froides CPU des sessions non publiées du même jour (4,73 / 10,56 / 4,58 s sur 9,95 Go, soit 2,10 / 0,94 / 2,17 Go/s ; JSON non conservés) donnent un débit qui sort de la plage à froid dans un cas sur trois : 0,94 Go/s, mesuré pendant que d'autres agents chargeaient la machine, ferait surestimer B au-delà de +25 %. **La validité d'un débit historique pris d'une session à l'autre n'est donc pas démontrée** ; la conclusion se limite au débit observé dans la même session, et à un seul contrôle inter-sessions favorable.
 
 ## Non évalué (motifs)
 
@@ -155,3 +191,5 @@ T_ready estimé à 0. La tolérance de ±25 % ne s'applique pas. Forward de sond
 - Ubuntu LTS (ADR-0005), affichage client et annulation (§6.5.6), chemin du worker intégré (T-037).
 - Toute autre carte que la RTX 5090, et tout autre hôte.
 - Machine au repos sur plusieurs sessions (une seule session GPU complète publiée).
+- Estimation B avec un débit historique sur plusieurs sessions (un seul contrôle inter-sessions, a posteriori).
+- Init calibrée près de chaque essai (la calibration publiée : 2 runs en début de session).
