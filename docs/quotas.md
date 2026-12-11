@@ -25,7 +25,8 @@ report = wp.local_stop()   # 4 étapes horodatées, voir plus bas
 - Un plafond demandé mais non applicable sur l'OS donne `E_UNSUPPORTED`. Il n'y a jamais de repli
   silencieux (§0.4).
 - `quota=None` garde le comportement historique, sans confinement.
-- `vram_bytes` n'est accepté que pour un worker CUDA Qwen M1 (`extra_args=["--qwen-m1", <dossier>]`),
+- `vram_bytes` n'est accepté que pour un worker CUDA Qwen M1 (`extra_args=["--qwen-m1", <dossier>]`
+  ou les partitions signées de T-053, `["--qwen-partitions", <dossier>, "--manifest", …, "--trusted-keys", …]`),
   voir « Arène VRAM du worker CUDA ». Le worker de développement tourne sur CPU : un `vram_bytes` y est
   refusé (`E_UNSUPPORTED`), au lancement comme dans `StageWorker`.
 - Sous Windows, un `vram_bytes` avec `ram_bytes` exige `ram_bytes ≥ RAM hôte du worker M1 (12 Gio) +
@@ -93,7 +94,9 @@ Ces mécanismes s'appliquent aussi aux descendants du worker : les enfants héri
 ### Arène VRAM du worker CUDA (`VramArena`, CDC §5.5)
 
 `launch_worker(quota=QuotaSpec(vram_bytes=...), extra_args=["--qwen-m1", ...])` transmet
-`--vram-bytes` au worker. `StageWorker` applique l'arène en trois temps :
+`--vram-bytes` au worker. `StageWorker` applique l'arène en trois temps, sur le profil local épinglé
+comme sur les partitions signées (`--qwen-partitions`, arène posée après la vérification du manifeste
+et des clés, avant les poids ; chemin testé sans GPU, non recetté sur GPU) :
 
 1. **Avant les poids** (`VramArena.for_m1_cuda`) : l'arène doit tenir dans la VRAM utile
    (totale − réserve d'affichage) et contenir les poids de la partition, calculés depuis la
@@ -200,8 +203,13 @@ fenêtre ouverte au signal de début de charge de l'enfant : `bench/results/t046
 (commit 776dc99, code propre, aucun autre processus Python). Les lignes CPU de
 `t046_quotas_windows11_rtx5090.json` sont remplacées : elles mesuraient le plafond dur seul, depuis le
 lancement du processus. Les autres lignes Windows de ce fichier (RAM, VRAM, arrêt) ont été mesurées
-avant l'ajout de l'affinité. RAM et arrêt sans GPU ont été rejoués ensuite avec l'affinité (10 essais
-chacun, pass, non publiés). Le worker CUDA M1 n'a pas été rejoué sous le nouveau mécanisme.
+avant l'ajout de l'affinité. RAM et arrêt sans GPU ont été rejoués ensuite sous le mécanisme livré
+(`job_object_cpu_rate_hard_cap+affinity`, commit bdae8d5, code propre) :
+`bench/results/t046_quotas_windows11_ram_stop.json` (`--only ram,stop`, sans `--gpu`). RAM 512 Mio :
+**pass**, `MemoryError` 10/10, pic 545,1 Mo. Arrêt local du worker de dev sous quota (50 % CPU, 4 Gio),
+30 essais en charge : **pass**, 30/30 complets, 0 orphelin, port fermé 30/30, total médian 75,5 ms
+(p95 77,8 ms) ; sans détenteur CUDA, la VRAM rendue n'y est pas mesurée. Le worker CUDA M1 n'a pas été
+rejoué sous le nouveau mécanisme.
 ² Passage WSL2 antérieur, mesure depuis le lancement du processus (biais favorable, voir ci-dessous) ;
 cgroup v2, inchangé.
 
@@ -293,6 +301,7 @@ Lecture :
 py -m pytest -q tests/test_host_quota.py tests/test_worker_local_stop.py tests/test_t046_report.py tests/test_vram_arena.py
 py bench/t046_quota_recette.py                    # Windows, sans GPU
 py bench/t046_quota_recette.py --only cpu --out bench/results/t046_quotas_windows11_cpu.json
+py bench/t046_quota_recette.py --only ram,stop --out bench/results/t046_quotas_windows11_ram_stop.json
 py bench/t046_cpu_window.py --series 5 --out bench/results/t046_cpu_window_windows11.json   # Windows
 py bench/t046_quota_recette.py --gpu              # + VRAM (b), (c), arrêt avec contexte CUDA (GPU libre)
 py bench/t046_quota_recette.py --gpu --qwen-m1 <poids M1>   # VRAM (b), (c) et arrêt sur un worker M1 réel

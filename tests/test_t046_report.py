@@ -80,7 +80,10 @@ def test_published_results(path):
     for word in ('"prompt', '"tokens"', '"token_ids', '"activation'):
         assert word not in text
     ids = {s["id"] for s in report["scenarios"]}
-    assert {"cpu_cap_25", "cpu_cap_50"} <= ids
+    if any(s["resource"] == "cpu" for s in report["scenarios"]):       # passage --only ram,stop : sans CPU
+        assert {"cpu_cap_25", "cpu_cap_50"} <= ids
+    else:
+        assert all("--only" in c for c in report["commands"]), "recette partielle non déclarée"
     if any(s["resource"] == "vram" for s in report["scenarios"]):      # passage --only cpu : sans VRAM
         assert "vram_display_reserve" in ids
     for s in report["scenarios"]:
