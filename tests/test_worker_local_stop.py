@@ -136,3 +136,60 @@ def test_in_process_drain_closes_admissions():
     with pytest.raises(P2PError) as e:
         w.reserve_session(_StageSession.__new__(_StageSession))
     assert e.value.code is ErrorCode.E_NO_CAPACITY
+
+
+class _QwenLikeEngine:
+    """Interface de QwenM1Engine (T-037) : kv_reserve, cancel, kv_release, forward ; pas de telemetry_report."""
+
+    def __init__(self):
+        self._sessions, self._lock = {}, threading.RLock()
+
+    def kv_reserve(self, session_id, max_context):
+        with self._lock:
+            self._sessions[session_id] = type("S", (), {"nbytes": 4096 * max_context})()
+
+    def cancel(self, session_id):
+        pass
+
+    def kv_release(self, session_id):
+        with self._lock:
+            if self._sessions.pop(session_id, None) is None:
+                raise P2PError(ErrorCode.E_INVALID_STATE, "session inconnue")
+
+    def forward(self, session_id, boundary, positions, phase):
+        raise AssertionError("pas de calcul pendant le drain")
+
+
+def _bound_worker(engine):
+    w = StageWorker(CFG, SEED, 0, CFG.n_layers)
+    w.engine = engine
+    w.bind()
+    server = threading.Thread(target=w.serve_forever, daemon=True)
+    server.start()
+    return w, server
+
+
+def test_drain_with_qwen_m1_engine_interface_releases_kv():
+    eng = _QwenLikeEngine()
+    eng.kv_reserve("a", 8)
+    eng.kv_reserve("b", 16)
+    w, server = _bound_worker(eng)
+    report = w.drain(timeout_s=5)
+    assert report["complete"], report
+    assert report["sessions"] == 0 and report["kv_reserved_bytes"] == 0
+    assert not eng._sessions
+    server.join(5)
+    assert not server.is_alive()
+
+
+def test_drain_reports_failure_instead_of_raising():
+    class Opaque:  # ni telemetry_report ni table de sessions : état KV illisible
+        _sessions = None
+
+    w, server = _bound_worker(Opaque())
+    report = w.drain(timeout_s=5)   # ne lève pas : rapport « drained » en échec, avec codes
+    assert report["complete"] is False
+    rel = [s for s in report["steps"] if s["step"] == "release_allocations"][0]
+    assert not rel["ok"] and rel["error"]
+    assert report["kv_reserved_bytes"] is None and report["kv_state_error"] == "E_UNSUPPORTED"
+    server.join(5)

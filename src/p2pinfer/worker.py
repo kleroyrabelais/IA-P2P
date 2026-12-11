@@ -702,16 +702,51 @@ class StageWorker:
             gc.collect()
             if torch.cuda.is_initialized():  # sans contexte CUDA : rien à rendre, aucun appel pilote
                 torch.cuda.empty_cache()
-            if self.engine.telemetry_report()["kv_reserved_bytes"] != 0:
+            if _engine_kv_state(self.engine)[1] != 0:
                 raise ProtocolError(ErrorCode.E_INTERNAL, "KV non libéré")
 
-        report = local_stop({"close_admissions": close_admissions, "cancel_compute": cancel_compute,
-                             "release_allocations": release_allocations}, clock)
-        tel = self.engine.telemetry_report()
-        steps = [st for st in report.to_dict()["steps"] if st["step"] != STOP_STEPS[3]]
+        try:
+            report = local_stop({"close_admissions": close_admissions, "cancel_compute": cancel_compute,
+                                 "release_allocations": release_allocations}, clock)
+            steps = [st for st in report.to_dict()["steps"] if st["step"] != STOP_STEPS[3]]
+        except Exception as exc:  # jamais avalé : rapport explicite en échec
+            steps = [{"step": n, "ok": False, "duration_ms": 0.0, "error": _drain_error(exc)}
+                     for n in STOP_STEPS[:3]]
+        out: dict[str, Any] = {"complete": all(st["ok"] for st in steps), "steps": steps}
+        try:
+            out["sessions"], out["kv_reserved_bytes"] = _engine_kv_state(self.engine)
+        except Exception as exc:  # état KV illisible : l'arrêt n'est pas déclaré complet
+            out.update(complete=False, sessions=None, kv_reserved_bytes=None,
+                       kv_state_error=_drain_error(exc))
         self.drained.set()
-        return {"complete": all(st["ok"] for st in steps), "steps": steps,
-                "sessions": tel["sessions"], "kv_reserved_bytes": tel["kv_reserved_bytes"]}
+        return out
+
+
+def _drain_error(exc: BaseException) -> str:
+    if isinstance(exc, P2PError):
+        return exc.code.value
+    return f"{ErrorCode.E_INTERNAL.value}:{type(exc).__name__}"
+
+
+def _engine_kv_state(engine: Any) -> tuple[int, int]:
+    """(sessions, octets KV réservés) pour tout moteur du worker.
+
+    Interface commune minimale : ``telemetry_report()`` (moteur de dev) ou, à défaut, la table
+    ``_sessions`` dont chaque entrée porte ``nbytes`` (moteur Qwen M1, T-037), lue sous ``_lock``.
+    Un moteur sans aucune des deux est refusé explicitement, jamais compté comme vide.
+    """
+    report = getattr(engine, "telemetry_report", None)
+    if callable(report):
+        tel = report()
+        return int(tel["sessions"]), int(tel["kv_reserved_bytes"])
+    sessions = getattr(engine, "_sessions", None)
+    if not isinstance(sessions, dict):
+        raise ProtocolError(ErrorCode.E_UNSUPPORTED, "moteur sans état KV lisible")
+    lock = getattr(engine, "_lock", None)
+    if lock is None:
+        raise ProtocolError(ErrorCode.E_UNSUPPORTED, "moteur sans verrou de sessions")
+    with lock:
+        return len(sessions), sum(int(s.nbytes) for s in sessions.values())
 
 
 class _Connection:
@@ -1426,7 +1461,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 2
     if not a.no_stdin_watch:
         def on_drain() -> None:
-            emit({"event": "drained", **w.drain()})
+            try:
+                report = w.drain()
+            except Exception as exc:  # pas de os._exit muet : le parent reçoit un rapport en échec
+                report = {"complete": False, "steps": [], "error": _drain_error(exc)}
+            emit({"event": "drained", **report})
 
         threading.Thread(target=_watch_stdin, args=(on_drain, emit), daemon=True).start()
     emit({"event": "ready", "host": host, "port": port, "partition": [a.start, a.end]})
