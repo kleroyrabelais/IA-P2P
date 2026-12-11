@@ -153,30 +153,46 @@ Seuils :
 La tolérance RAM Windows de 5 % a été fixée après un essai préliminaire à 256 Mio, qui montrait un
 dépassement d'environ 7 Mio. Elle est restée inchangée pendant la recette publiée.
 
-Windows : passage complet du 2026-12-11 avec `--gpu`, GPU vérifié libre (`nvidia-smi`, aucun autre banc).
-Un premier passage ce jour-là a été écarté : un banc T-048 chargeait le GPU en même temps, ce qui
-faussait la mesure de VRAM libre. Les lignes « worker CUDA M1 » viennent de `bench/t046_vram_worker.py`
-(commit mesuré dans le JSON). Un premier passage a été interrompu : un autre processus occupait
-≈ 29 Gio de VRAM, et l'arène a refusé la première session pour pression externe (`E_NO_CAPACITY`),
-ce qui est le comportement attendu ; le passage publié a été relancé sur GPU vérifié libre.
+Windows : passage complet du 2026-12-11 avec `--gpu --qwen-m1` (commit 4f15aef, code propre), GPU
+vérifié libre (`nvidia-smi` : aucun processus « C », VRAM du bureau sous la réserve d'affichage moins
+384 Mio pendant 5 s). VRAM (b), (c) et l'arrêt local sont rejoués dans un **worker CUDA Qwen M1 réel**
+lancé par `launch_worker` (partition [0, 28), quota `vram_bytes` = poids + une session de 4096 + 320 Mio
+= 15,80 Go, `ram_bytes` = plancher Windows 29,76 Go). La ligne « arène refusée sous les poids » vient
+de `bench/t046_vram_worker.py` (commit e896af0).
+
+Passages écartés, consignés :
+
+- un banc T-048 chargeait le GPU en même temps (VRAM libre faussée) ;
+- un autre processus occupait ≈ 29 Gio de VRAM : l'arène a refusé la première session pour pression
+  (`E_NO_CAPACITY`), comportement attendu ;
+- deux passages `--qwen-m1` de ce jour : le bureau Windows (Steam, Discord, un jeu, LM Studio, listés
+  « C+G ») occupait entre 3,0 et 8,5 Gio, au-dessus de la réserve d'affichage (3,26 Gio). Le worker
+  M1 est alors resté en pression dès son démarrage et a refusé toute admission (`E_NO_CAPACITY`), ce
+  qui est le comportement voulu (§5.5) mais ne mesure ni (b) ni (c). Le pré-contrôle du banc refuse
+  désormais de lancer la recette M1 dans cet état (`not_evaluated`, raison publiée). Le premier de
+  ces passages s'est arrêté sur une exception non rattrapée ; le banc distingue désormais un refus
+  d'arène (`E_NO_CAPACITY:arena`) d'un refus pour pression (`E_NO_CAPACITY:pressure`) et publie les
+  réessais dus à la pression (0 dans le passage publié) ;
+- `bench/t046_vram_worker.py` jugeait le GPU libre à tort : le champ `type` de
+  `--query-compute-apps` est refusé par le pilote 621, la sortie était vide. `gpu_busy()` lit
+  désormais le tableau texte de `nvidia-smi`.
 
 | Scénario | Windows 11 natif (10.0.26300) | Linux sous WSL2 (6.18.58.1) |
 | --- | --- | --- |
 | CPU témoin sans plafond, 30 × 2 s, 16 fils | médiane 96,7 %, p95 97,2 % | médiane 90,4 %, p95 95,2 % |
 | CPU plafond 25 %, 30 × 2 s | **pass** : médiane 25,4 %, p95 26,2 %, max 29,8 % | **pass** : médiane 24,8 %, max 25,5 % |
-| CPU plafond 50 %, 30 × 2 s | **fail** : médiane 56,3 %, p95 58,1 %, max 58,5 % (un passage antérieur à 54,3 %, mesuré sous contention d’un banc concurrent, est écarté) | **pass** : médiane 49,2 %, max 51,1 % |
-| CPU plafond 50 %, 5 × 10 s | **pass** : médiane 50,7 %, max 51,0 % | **pass** : médiane 49,8 % |
-| RAM plafond 512 Mio, 10 essais | **pass** : `MemoryError` 10/10, pic 545,0 Mo (+1,5 %) | **pass** : OOM 10/10, `memory.peak` = 512 Mio |
+| CPU plafond 50 %, 30 × 2 s | **pass** dans ce passage : médiane 53,6 %, p95 58,1 %, max 58,6 %, IQR 4,5 points. Le passage précédent (commit 47a8815) était en **fail** : médiane 56,3 %. Le critère n'est donc pas stable d'un passage à l'autre (voir Lecture) | **pass** : médiane 49,2 %, max 51,1 % |
+| CPU plafond 50 %, 5 × 10 s | **pass** : médiane 50,7 %, max 50,9 % | **pass** : médiane 49,8 % |
+| RAM plafond 512 Mio, 10 essais | **pass** : `MemoryError` 10/10, pic 545,1 Mo (+1,5 %) | **pass** : OOM 10/10, `memory.peak` = 512 Mio |
 | VRAM (a) refus avant allocation | **pass** : `E_NO_CAPACITY`, aucun contexte CUDA | **pass** |
 | VRAM (d) réserve d'affichage | **pass** : 3 419 091 764 o | **pass** |
-| VRAM (b) arène bornée, 10 essais, script torch dédié (hors worker) | **pass** : allocation au-delà de 1 Gio refusée (`OutOfMemoryError` attrapée) 10/10, processus vivant | non évalué : torch absent |
-| VRAM (c) pression externe, 10 essais, `VramGuard` dans le processus du banc (hors worker) | **pass** : détection médiane 0,38 s, max 0,60 s (seuil 2,5 s), `E_NO_CAPACITY` 10/10, levée 10/10 | non évalué : torch absent |
 | VRAM imputée au commit du job (WDDM), 5 essais | **pass** (caractérisation) : pente 1,002 octet de commit par octet device ; contexte CUDA +0,58 Go ; 1 Gio device refusé sous plafond RAM 2 Gio | sans objet |
 | VRAM worker CUDA M1 (0-28) via `launch_worker`, arène refusée sous les poids | **pass** : `E_NO_CAPACITY` en 3,0 s, avant chargement | non évalué : torch absent |
-| VRAM (b) arène bornée dans le worker M1, 10 essais (arène = poids + 1 session de 4096 + 320 Mio) | **pass** : seconde session refusée `E_NO_CAPACITY` 10/10, réadmise après libération 10/10 ; chargé 15,41 Go ≤ arène 15,80 Go | non évalué : torch absent |
-| VRAM (c) pression externe sur le worker M1, 10 essais (autre processus CUDA, réserve + 1 Gio) | **pass** : refus médiane 0,96 s, max 1,03 s (seuil 2,5 s), `E_NO_CAPACITY` 10/10, levée 10/10 (max 1,2 s) | non évalué : torch absent |
-| Plancher RAM Windows du worker M1 (`ram_bytes` = 12 Gio + arène + 1 Gio) | **pass** : chargé et servi sous le plancher exact, pic du job 25,76 Go < 29,76 Go | sans objet |
-| Arrêt local, 30 essais en charge, sous job, détenteur CUDA de 1 Gio dans le conteneur | **pass** : 30/30 complets, 0 orphelin, port fermé 30/30, VRAM libre revenue à sa valeur initiale 30/30 (écart 0) | non évalué : torch absent |
+| VRAM (b) arène bornée dans le worker M1, 10 essais | **pass** : seconde session refusée par l'arène (`E_NO_CAPACITY:arena`) 10/10, réadmise après libération 10/10, worker vivant ; chargé 15,41 Go ≤ arène 15,80 Go ; KV rendu au drain (0 o) | non évalué : torch absent |
+| VRAM (c) pression externe sur le worker M1, 10 essais (processus CUDA séparé, réserve + 1 Gio) | **pass** : refus pour pression médiane 0,44 s, max 0,79 s (seuil 2,5 s), 10/10 ; admission rétablie 10/10 (médiane 1,06 s, max 1,09 s) ; worker vivant | non évalué : torch absent |
+| Plancher RAM Windows du worker M1 (`ram_bytes` = 12 Gio + arène + 1 Gio) | **pass** : chargé et servi sous le plancher exact, pic du job 25,75 Go < 29,76 Go | sans objet |
+| Arrêt local, 30 essais en charge, sous job, worker de dev + détenteur CUDA de 1 Gio dans le conteneur | **pass** : 30/30 complets, 0 orphelin, port fermé 30/30, VRAM libre revenue à sa valeur initiale 30/30 (écart 0) | non évalué : torch absent |
+| Arrêt local d'un worker CUDA Qwen M1 [0, 28) sous quota, 10 essais en génération continue | **pass** : 10/10 complets, génération en cours à l'arrêt 10/10, 0 orphelin, port fermé 10/10, KV réservé après drain 0 o, VRAM libre revenue à l'avant-lancement 10/10 (écart 0, en 0,05 s) | non évalué : torch absent |
 
 Durées de l'arrêt local sous Windows, avec un détenteur de contexte CUDA (1 Gio) dans le conteneur et un
 quota RAM de 8 Gio, élargi pour cette raison (imputation WDDM ci-dessus). Médiane / p95, en ms :
@@ -184,29 +200,47 @@ quota RAM de 8 Gio, élargi pour cette raison (imputation WDDM ci-dessus). Médi
 | Étape | Médiane | p95 |
 | --- | --- | --- |
 | 1. Fermer les admissions | 0,04 | 0,06 |
-| 2. Annuler les calculs | 0,50 | 0,60 |
-| 3. Libérer les allocations | 41,7 | 53,6 |
-| 4. Détruire le conteneur (processus et contexte CUDA) | 36,1 | 38,4 |
-| Total | 79,1 | 90,7 |
+| 2. Annuler les calculs | 0,50 | 0,61 |
+| 3. Libérer les allocations | 41,2 | 46,0 |
+| 4. Détruire le conteneur (processus et contexte CUDA) | 36,5 | 38,6 |
+| Total | 79,0 | 83,5 |
+
+Durées de l'arrêt local d'un worker CUDA Qwen M1 portant ses poids (15,4 Go chargés, quota VRAM et RAM,
+génération continue au moment de l'arrêt), 10 essais. Médiane / p95, en ms :
+
+| Étape | Médiane | p95 |
+| --- | --- | --- |
+| 1. Fermer les admissions | 0,07 | 0,13 |
+| 2. Annuler les calculs (pas de décodage en cours interrompu) | 24,9 | 42,5 |
+| 3. Libérer les allocations (KV, cache de l'allocateur) | 71,4 | 77,9 |
+| 4. Détruire le conteneur (processus, contexte CUDA, 15,4 Go de poids) | 138,3 | 143,8 |
+| Total | 236,4 | 256,9 |
 
 Lecture :
 
 - Sous Windows, le plafond CPU converge sur 10 s (50,7 %). Sur 2 s, le plafond à 50 % laisse passer
-  jusqu'à 8,5 points au-dessus, et la médiane franchit le seuil fixé d'avance (56,3 % > 55 %) : le
-  scénario est en échec et T-046 n'est pas close. Le plafond à 25 % ne montre pas cet écart (25,4 %).
-  Il faut soit corriger le mécanisme Windows, soit définir la fenêtre de mesure par une ADR. Changer le
-  seuil après coup n'est pas acceptable.
+  jusqu'à 8,6 points au-dessus. La médiane est passée sous le seuil dans ce passage (53,6 %) mais
+  l'avait franchi au précédent (56,3 % > 55 %), avec une dispersion large (IQR 4,5 points). Un passage
+  favorable ne vaut pas correction : T-046 reste ouverte. Il faut soit corriger le mécanisme Windows,
+  soit définir la fenêtre de mesure par une ADR. Changer le seuil après coup n'est pas acceptable.
+  Le plafond à 25 % ne montre pas cet écart (25,5 %).
 - L'étape 3 est dominée par `gc.collect()`.
-- Ces durées ne valent pas promesse (§5.3). L'étape 4 inclut ici la destruction d'un contexte CUDA
-  par le pilote. Le détenteur est un processus minimal, pas un worker CUDA qui porte des poids M1.
+- Ces durées ne valent pas promesse (§5.3). L'étape 4 inclut la destruction du contexte CUDA par le
+  pilote ; avec les poids M1, elle passe de 36 à 138 ms (médiane) et la VRAM est rendue dès la
+  première sonde après l'arrêt.
+- La détection de pression suppose un bureau sous la réserve d'affichage (10 %, 3,26 Gio ici). Ce
+  banc l'a dépassée pendant plus d'une heure avec des applications de bureau ordinaires : un worker
+  sous quota y refuse alors toute admission. C'est conforme à §5.5 (l'hôte garde la priorité), mais
+  la réserve de 10 % est petite pour un poste de jeu ou de travail chargé.
 
 ### Non évalué, avec la raison
 
-- **Arène VRAM d'un worker partiel** : la recette du worker CUDA porte sur la partition complète
-  0-28 sur un seul GPU ; les partitions partielles ne sont couvertes que par les tests sans GPU.
-- **Arrêt d'un worker CUDA réel portant des poids** : la série de 30 arrêts chronométrés utilise le
-  worker de développement CPU plus un détenteur CUDA minimal. Le worker M1 réel n'est arrêté qu'une
-  fois par `bench/t046_vram_worker.py` (arrêt complet, KV rendu), sans durées publiées.
+- **Arène VRAM d'un worker partiel sur GPU** : une partition partielle exige un second worker pour
+  le reste des couches. Sur le même GPU, la sonde du premier compte la VRAM du second comme externe
+  (aucune VRAM « engagée » n'est déclarée entre workers d'un même hôte, `committed = 0`) : il resterait
+  en pression permanente. La recette GPU porte donc sur la partition complète [0, 28) ; les partitions
+  partielles ne sont couvertes que par les tests sans GPU. Le déclarer exige une API (`committed`
+  transmis au worker), hors de cette tâche.
 - **VRAM et arrêt sous WSL2** : torch est absent de WSL, et rien n'a été installé.
 - **Ubuntu LTS natif** (OS de référence, ADR-0005) : les résultats WSL2 ne valent **pas** recette Linux.
   Sous WSL2, le GPU est paravirtualisé (dxgkrnl) et la gestion mémoire et OOM n'est pas celle d'un
@@ -223,6 +257,7 @@ Lecture :
 py -m pytest -q tests/test_host_quota.py tests/test_worker_local_stop.py tests/test_t046_report.py tests/test_vram_arena.py
 py bench/t046_quota_recette.py                    # Windows, sans GPU
 py bench/t046_quota_recette.py --gpu              # + VRAM (b), (c), arrêt avec contexte CUDA (GPU libre)
+py bench/t046_quota_recette.py --gpu --qwen-m1 <poids M1>   # VRAM (b), (c) et arrêt sur un worker M1 réel
 py bench/t046_vram_worker.py <poids M1> --repeats 10 --out bench/results/t046_vram_worker_<os>.json  # GPU libre
 P2P_GPU_TESTS=1 py -m pytest -q tests/test_vram_arena_gpu.py
 systemd-run --user --scope -p Delegate=yes python3 bench/t046_quota_recette.py   # Linux
