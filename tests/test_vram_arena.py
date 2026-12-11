@@ -6,6 +6,8 @@ Les essais réels (poids M1, RTX) sont dans ``tests/test_vram_arena_gpu.py`` (P2
 from __future__ import annotations
 
 import json
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -364,3 +366,14 @@ def test_published_worker_vram_results_are_compact_and_pass():
         assert d["external_pressure"]["refusal_latency_s"]["max"] <= d["thresholds"]["detect_max_s"]
         text = raw.decode("utf-8").lower()
         assert "prompt" not in text and "logit" not in text
+
+
+def test_compute_pids_parses_nvidia_smi_table():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bench"))
+    import t046_vram_worker as vw
+    table = ("|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |\n"
+             "|    0   N/A  N/A            2528    C+G   C:\\Windows\\explorer.exe               N/A      |\n"
+             "|    0   N/A  N/A           41234      C   ...\\python.exe                         N/A      |\n"
+             "|    0   N/A  N/A            5116      G   ...WindowsTerminal.exe                 N/A      |\n")
+    assert vw.compute_pids(table) == [41234]
+    assert vw.compute_pids(table.replace("      C   ", "    C+G   ")) == []

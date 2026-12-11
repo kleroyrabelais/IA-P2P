@@ -497,16 +497,20 @@ def gpu_preflight(gpu: dict) -> Optional[str]:
     """Raison de ne pas lancer un worker M1, ou ``None`` si le GPU est libre.
 
     Deux contrôles : processus de calcul déclarés par ``nvidia-smi`` et VRAM utilisée au-delà de
-    la réserve d'affichage (sous WDDM un processus de calcul peut ne pas être listé « C »).
+    la réserve d'affichage, au minimum sur 5 s (sous WDDM un processus de calcul peut ne pas être
+    listé « C »).
     """
     import t046_vram_worker as vw
     busy = vw.gpu_busy()
     if busy:
         return busy
-    s = nvidia_smi_probe(0)()
-    used = s.total_bytes - s.free_bytes
-    if used > display_reserve(s.total_bytes):
-        return f"VRAM occupée hors réserve d'affichage ({used // MIB} Mio utilisés)"
+    probe, used = nvidia_smi_probe(0), []
+    for _ in range(10):                  # le bureau WDDM fluctue : seule une occupation durable refuse
+        s = probe()
+        used.append(s.total_bytes - s.free_bytes)
+        time.sleep(0.5)
+    if min(used) > display_reserve(s.total_bytes):
+        return f"VRAM occupée hors réserve d'affichage ({min(used) // MIB} Mio utilisés au minimum sur 5 s)"
     return None
 
 

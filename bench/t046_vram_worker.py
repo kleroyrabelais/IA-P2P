@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import platform
+import re
 import statistics
 import subprocess
 import sys
@@ -189,14 +190,27 @@ def pressure_trials(wp, repeats: int) -> dict[str, Any]:
             "clear_latency_s": dist(clear_s), "pass": ok}
 
 
+PROCESS_LINE = re.compile(r"^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(C\+G|C|G)\s")
+
+
+def compute_pids(table: str) -> list[int]:
+    """PID de type « C » (calcul pur) du tableau texte de ``nvidia-smi``.
+
+    ``--query-compute-apps`` n'expose pas le type (champ ``type`` refusé par le pilote 621) :
+    le tableau est la seule source ; les processus « C+G » (bureau WDDM) ne comptent pas.
+    """
+    return [int(m.group(1)) for line in table.splitlines() if (m := PROCESS_LINE.match(line))
+            and m.group(2) == "C"]
+
+
 def gpu_busy() -> Optional[str]:
     try:
-        out = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,type", "--format=csv,noheader"],
-                             capture_output=True, text=True, timeout=10).stdout
+        r = subprocess.run(["nvidia-smi"], capture_output=True, text=True, timeout=10)
     except (OSError, subprocess.SubprocessError):
         return "nvidia-smi indisponible"
-    return None if "C" not in {p.strip() for line in out.splitlines() for p in line.split(",")[1:]} \
-        else "autre processus de calcul sur le GPU"
+    if r.returncode != 0 or "Processes:" not in r.stdout:
+        return "nvidia-smi illisible"
+    return "autre processus de calcul sur le GPU" if compute_pids(r.stdout) else None
 
 
 def run(weights: str, repeats: int) -> dict[str, Any]:
