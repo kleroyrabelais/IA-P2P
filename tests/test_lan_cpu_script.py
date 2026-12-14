@@ -1,7 +1,9 @@
 """Contrôles du banc ponctuel Windows, sans matériel distant."""
 import argparse
 import socket
+import time
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +17,10 @@ def test_only_private_destinations(ip):
     assert address("192.168.1.96") == "192.168.1.96"
 
 
-def test_ephemeral_pair_has_same_fingerprint_and_pinned_keys():
+@pytest.mark.parametrize("offset", [0, 15, 299, -299])
+def test_ephemeral_pair_has_same_fingerprint_and_pinned_keys(monkeypatch, offset):
+    # Décaler uniquement l'émission du banc. La validation garde l'heure réelle.
+    monkeypatch.setattr("scripts.test_lan_cpu.time", SimpleNamespace(time=lambda: time.time() + offset))
     codes = []
 
     def agree(code):

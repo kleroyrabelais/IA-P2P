@@ -72,11 +72,13 @@ def pair(sock, server, approve):
         authority = Ed25519PrivateKey.generate()
         ca = public(authority)
         net = os.urandom(32)
-        now = int(time.time()) - 1
+        now = int(time.time())
         def sign(keys, role):
             return issue(authority, net, keys[:32], keys[32:], role, now, now + 7 * DAY)
         a, b = sign(client, MEMBER), sign(mine, CONTRIBUTOR)
-        listing = revoke_list(authority, net, 1, now, now + 1800)
+        # Le client peut avoir jusqu'à 5 minutes de retard (§12.2).
+        # Seule la borne de début de cet instantané éphémère est anticipée.
+        listing = revoke_list(authority, net, 1, now - 300, now + 1800)
         bundle = ca + net + a + b + listing
         sock.sendall(bundle)
         peer = client
@@ -89,7 +91,14 @@ def pair(sock, server, approve):
         peer = b[32:96]
     route = Route(net, ca, b if server else a, a if server else b, identity, transport,
                   lambda: listing, PrivacyProfile.TRUSTED, frozenset([peer[:32]]))
-    route.check(not server)
+    try:
+        route.check(not server)
+    except P2PError:
+        if not server:
+            issued = int.from_bytes(b[97:105], "big")
+            print(f"Écart apparent de l’horloge du Ryzen : {issued - int(time.time()):+d} s "
+                  "(avant appairage, valeur non authentifiée).", flush=True)
+        raise
     digest = hashlib.sha256(bundle).hexdigest()[:32]
     if not approve(" ".join(digest[i:i+4] for i in range(0, 32, 4))):
         raise ValueError("appairage annulé")
