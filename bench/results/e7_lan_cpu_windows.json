@@ -1,0 +1,21 @@
+{
+  "task": "T-043",
+  "date": "2026-12-14",
+  "commit": "d862a2e7148dcc388132c993970f56326fe11e82",
+  "scope": "Windows Ethernet/Wi-Fi, CPU development model, warm local standby, one run",
+  "timing_limit": "Concurrent pytest on principal, indicative timings only",
+  "remote_console_user_confirmed": {"worker_stopped": true, "delivered": 16, "withheld_index": 16},
+  "principal": {
+    "replayed_bytes": 9760,
+    "resume_index": 16,
+    "replay_ms": 25.81860000100278,
+    "replayed_entries": 16,
+    "restored_positions": 31,
+    "loss_to_confirmation_ms": 27.40509999966889,
+    "confirmation_gap_ms": 58.964199999536504,
+    "generated_count": 64,
+    "same_as_reference": true,
+    "contiguous_indices": true,
+    "journal_zeroed": true
+  }
+}

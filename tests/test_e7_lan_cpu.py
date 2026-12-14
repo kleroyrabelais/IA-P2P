@@ -67,3 +67,19 @@ def test_protocol_refusal_does_not_trigger_replay(monkeypatch, code):
         test._run(SimpleNamespace(send=lambda frame: None), object(), object(), None, journal)
     assert err.value.code == code
     assert test.report == {}
+
+
+def test_published_recovery_agrees_with_remote_console():
+    import json
+    from pathlib import Path
+    raw = (Path(__file__).resolve().parents[1] / "bench/results/e7_lan_cpu_windows.json").read_bytes()
+    report = json.loads(raw)
+    server = report["remote_console_user_confirmed"]
+    client = report["principal"]
+    assert server["worker_stopped"] is True
+    assert server["delivered"] == server["withheld_index"] == client["resume_index"] == 16
+    assert client["replayed_entries"] == server["delivered"]
+    assert client["restored_positions"] == 16 + server["delivered"] - 1
+    assert client["generated_count"] == 64 and client["same_as_reference"]
+    assert client["contiguous_indices"] and client["journal_zeroed"]
+    assert 0 < client["replay_ms"] <= client["loss_to_confirmation_ms"] <= client["confirmation_gap_ms"]
