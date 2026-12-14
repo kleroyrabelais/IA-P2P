@@ -28,6 +28,7 @@ import torch
 from p2pinfer.engine import Phase as EnginePhase
 from p2pinfer.engine import TorchReferenceEngine
 from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
+from p2pinfer.lan import Route, connect_agent
 from p2pinfer.model import ModelConfig, PartitionSpec, init_state_dict
 from p2pinfer.protocol import (
     Frame, MessageType, Negotiated, Phase, PrivacyProfile, SamplingState, TokenMask, CreditWindow,
@@ -62,6 +63,7 @@ class PipelineConfig:
     timeout_s: float = DEFAULT_TIMEOUT_S
     initial_credit: int = 4
     privacy: PrivacyProfile = PrivacyProfile.LOCAL  # profil 0 : tout reste sur la machine
+    route: Route | None = None
 
     @classmethod
     def for_local_model(cls, cfg: ModelConfig, seed: int, port: int, threads: int = 1,
@@ -141,7 +143,11 @@ class PipelineClient:
         """Ouvre le lien et vérifie HELLO (manifeste, classe numérique, version, §7.6)."""
         if self.link is not None:
             raise _err(ErrorCode.E_INVALID_STATE, "déjà connecté")
-        link = Link.connect(self.config.host, self.config.port, self.config.timeout_s)
+        cfg = self.config
+        if cfg.route is None:
+            link = Link.connect(cfg.host, cfg.port, cfg.timeout_s)
+        else:
+            link = connect_agent(cfg.route, cfg.host, cfg.port, cfg.timeout_s, cfg.privacy)
         link.settimeout(self.config.timeout_s)
         try:
             neg = handshake_initiator(link, self.hello)
@@ -329,6 +335,9 @@ class PipelineClient:
                     if i == 0:
                         self._send_open(sid, open_op, params, max_context)
                         open_sent = True
+                        if self.config.privacy != PrivacyProfile.LOCAL:
+                            # Aucun identifiant de prompt avant admission par toute la chaîne.
+                            self._await_session_ack(sid, open_op, max_context)
                     t_send = time.perf_counter()
                     sent = self.link.send(frame)
                 except P2PError:
@@ -338,7 +347,8 @@ class PipelineClient:
                         self._credit.grant(1)
                     raise
                 if i == 0:
-                    self._await_session_ack(sid, open_op, max_context)
+                    if self.config.privacy == PrivacyProfile.LOCAL:
+                        self._await_session_ack(sid, open_op, max_context)
                     s.transition(SessionState.LOADING, "session_ack", now())
                     s.transition(SessionState.READY, "link_ready", now())
                     s.transition(SessionState.PREFILL, "prefill", now())
