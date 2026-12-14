@@ -1,0 +1,15 @@
+{
+  "task": "T-038",
+  "date": "2026-12-14",
+  "client_commit": "607e9eac4093420f92a40317ad08643856933fb3",
+  "script": "scripts/test-lan.cmd",
+  "scope": "Two Windows hosts, Ethernet to Wi-Fi, development model, one synthetic run",
+  "torch": "2.15.0+cpu",
+  "profile": "TRUSTED",
+  "transport": "Noise_KK_25519_ChaChaPoly_SHA256",
+  "fingerprint_compared": true,
+  "worker_quota": {"cpu_percent": 50, "ram_bytes": 2147483648},
+  "principal": {"same_as_reference": true, "generated_count": 16, "stages": 2, "ttft_ms": 48.29, "itl_ms": 61.21},
+  "ryzen_console_user_confirmed": {"stop_complete": true, "kv_after_stop": 0},
+  "negative_test_scope": "revocation and profile rejection tested on loopback only"
+}

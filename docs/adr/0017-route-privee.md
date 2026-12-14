@@ -1,6 +1,6 @@
 # ADR-0017 — Route privée à deux agents (T-038)
 
-Décision expérimentale du 14 décembre 2026, CDC §12.2 et §12.4. La recette sur deux machines reste ouverte.
+Décision expérimentale du 14 décembre 2026, CDC §12.2 et §12.4. La recette CPU sur deux machines est documentée ci-dessous.
 
 ## Transport
 
@@ -26,7 +26,7 @@ Pour deux hôtes, conserver les clés privées sur leurs machines respectives et
 
 ## Limites
 
-L’expérience couvre un saut entre agents de confiance préconfigurés. Les deux agents voient les données en clair à leurs extrémités. Le service d’écoute, la limitation des connexions, la protection des ports locaux, la distribution persistante des révocations, l’enrôlement, le plan de contrôle mTLS et QUIC restent à intégrer. Le profil de poids M1 épinglé reste limité à la boucle locale. La recette M1 distante demande le chemin signé de T-053. Aucun résultat de performance LAN ou d’isolation n’est déduit des tests locaux.
+L’expérience couvre un saut entre agents de confiance préconfigurés. Les deux agents voient les données en clair à leurs extrémités. Le service d’écoute, la limitation des connexions, la protection des ports locaux, la distribution persistante des révocations, l’enrôlement, le plan de contrôle mTLS et QUIC restent à intégrer. Le profil de poids M1 épinglé reste limité à la boucle locale. La recette M1 distante demande le chemin signé de T-053. Les tests de refus et d’intégrité restent limités à la boucle locale.
 
 ## Essai ponctuel Windows sur deux PC personnels
 
@@ -38,3 +38,9 @@ Le script `scripts/test-lan.cmd` crée l’environnement isolé `.venv/lan-cpu` 
 4. Le principal vérifie les 16 tokens contre un témoin CPU complet et affiche uniquement les métriques et le verdict. Sur le portable, vérifier `stop_complete` et `kv_after_stop`. Un arrêt propre seul ne prouve pas une génération réussie. La fin de la commande ferme l’écoute.
 
 L’autorité éphémère du portable signe les deux certificats et une liste vide pour cette seule expérience. Le premier échange transporte uniquement des données publiques. L’approbation humaine porte sur les 128 premiers bits du SHA-256 de l’ensemble échangé, incluant les clés des deux pairs. Elle précède l’authentification Noise. Ce mode de test à usage unique ne remplace pas le provisionnement administré décrit plus haut.
+
+## Résultat du 14 décembre 2026
+
+Le [rapport de la session Windows](../../bench/results/t038_windows_lan_cpu.json) couvre un PC principal Ethernet et un Ryzen en Wi-Fi. Une première tentative a échoué avant envoi du prompt lors du contrôle de la liste de révocation. Depuis 607e9ea, le banc émet sa liste éphémère avec un début de validité anticipé de cinq minutes pour tolérer une dérive d’horloge. L’expiration reste fixée à 30 minutes après émission. La cause exacte du premier refus reste indéterminée.
+
+Après comparaison visuelle des empreintes et double validation, les deux étages CPU ont reproduit les 16 tokens du témoin. Le premier token est arrivé en 48,29 ms et la médiane des intervalles suivants vaut 61,21 ms. L’opérateur du portable a confirmé l’arrêt complet et zéro octet KV encore réservé. Cette observation unique concerne le modèle de développement. La mesure E3 sur M1 reste à réaliser. Les refus ciblés de révocation et de profil ont été testés sur boucle locale uniquement.
