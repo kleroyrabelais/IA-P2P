@@ -212,3 +212,113 @@ def test_corrupt_index_rejected_and_new_kv_released(engine):
         j.replay(engine, "bad")
     with pytest.raises(P2PError):
         engine.kv_snapshot("bad")
+
+
+def test_transfer_only_confirmed_then_resume_once(engine):
+    from bench.e7_recovery import transfer
+    with journal(engine) as source:
+        source.append(frame())
+        source.confirm(0)
+        pending = frame(1, 3, (4,))
+        source.append(pending)
+        replica, size = transfer(source)
+        with replica:
+            assert size == len(frame())
+            assert replica.confirmed_position == 3
+            replica.replay(engine, "new")
+            try:
+                assert engine.kv_snapshot("new").length == 3
+                replica.append(pending)
+                engine.forward("new", {"token_ids": torch.tensor([4])}, 3, EnginePhase.DECODE)
+                replica.confirm(1)
+                with pytest.raises(P2PError):
+                    replica.append(pending)
+                assert replica.confirmed_position == 4
+            finally:
+                engine.kv_release("new")
+        assert not any(replica._data)
+        assert source.confirmed_position == 3
+
+
+@pytest.mark.parametrize("failure", ["corrupt", "lost", "close"])
+def test_failed_transfer_wipes_partial_copy(engine, monkeypatch, failure):
+    with journal(engine) as source:
+        source.append(frame())
+        source.confirm(0)
+        second = frame(1, 3, (4,))
+        source.append(second)
+        source.confirm(1)
+        closed = []
+        close = BoundaryJournal.close
+
+        def observe(j):
+            close(j)
+            if j is not source:
+                closed.append(not any(j._data))
+
+        def exchange(packet):
+            if packet == second:
+                if failure == "lost":
+                    raise ConnectionError
+                if failure == "close":
+                    source.close()
+                else:
+                    return packet[:-1]
+            return packet
+
+        monkeypatch.setattr(BoundaryJournal, "close", observe)
+        with pytest.raises(ConnectionError if failure == "lost" else P2PError):
+            source.copy_confirmed(exchange)
+        assert closed == [True]
+        if failure != "close":
+            with source.copy_confirmed(bytes) as retry:
+                assert retry.confirmed_position == 4
+
+
+@pytest.mark.parametrize("mirror", [True, False])
+def test_e7_continuation_deduplicates_late_reply(mirror):
+    from bench.e7_recovery import trial
+    first = make_engine(spec=PartitionSpec(0, 1, True, False))
+    last = PartitionSpec(1, 2, False, True)
+    original, standby = make_engine(spec=last), make_engine(spec=last)
+    result = trial(first, original, standby, 8, mirror)
+    assert result["confirmed_position"] == 9
+    assert result["confirmed_index"] == 2 and result["next_index"] == 3
+    assert result["bit_exact"] and result["duplicate_ignored"]
+    assert result["prefix_bytes"] > 0
+    assert result["recovery_bytes"] == (0 if mirror else result["prefix_bytes"])
+    assert not any(e._sessions for e in (first, original, standby))
+
+
+@pytest.mark.parametrize("filename,lengths", [
+    ("e7_reference_cpu.json", (1000, 4000, 8000)),
+    ("e7_qwen_rtx5090.json", (1000, 4000)),
+])
+def test_e7_published_series(filename, lengths):
+    import json
+    from pathlib import Path
+    from statistics import median
+
+    raw = (Path(__file__).resolve().parents[1] / "bench" / "results" / filename).read_bytes()
+    assert len(raw) < 50_000
+    report = json.loads(raw)
+    cases = {(row["n"], row["mirror"]): row for row in report["results"]}
+    assert set(cases) == {(n, mirror) for n in lengths for mirror in (True, False)}
+    for (n, mirror), row in cases.items():
+        calibration = cases[n, False]["calibration"]
+        assert len(calibration) == 3 and len(row["samples"]) == 5
+        predicted = median(r["replay_s"] for r in calibration)
+        predicted += median(r["switch_s"] + r["continuation_s"] for r in calibration)
+        if not mirror:
+            predicted += median(r["transfer_s"] for r in calibration)
+        observed = median(r["recovery_s"] for r in row["samples"])
+        assert predicted == pytest.approx(row["predicted_s"])
+        assert observed == row["median_s"]
+        assert row["relative_error"] == pytest.approx(abs(observed / predicted - 1))
+        assert row["within_25pct"] == (row["relative_error"] <= .25)
+        for sample in row["samples"]:
+            assert sample["confirmed_position"] == n + 1
+            assert sample["confirmed_index"] == 2 and sample["next_index"] == 3
+            assert sample["duplicate_ignored"] and sample["bit_exact"]
+            assert sample["recovery_bytes"] == (0 if mirror else sample["prefix_bytes"])
+            assert 0 < sample["replay_s"] <= sample["recovery_s"]

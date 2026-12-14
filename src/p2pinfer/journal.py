@@ -166,6 +166,43 @@ class BoundaryJournal:
             if self._entries == 0:
                 self._seed = None
 
+    def copy_confirmed(self, exchange):
+        """Copie locale sur canal de confiance, une trame à la fois, sans le suffixe.
+
+        exchange(packet) rend les octets reçus sur le canal. La copie reste
+        privée jusqu'à vérification du préfixe complet. L'appelant doit la fermer.
+        """
+        with self._lock:
+            self._ensure_available()
+            if not self._confirmed_entries:
+                raise EngineError(ErrorCode.E_INVALID_STATE, "aucun préfixe confirmé")
+            copy = BoundaryJournal(self.identity, self.session_id, self.max_context, self.max_bytes)
+            try:
+                offset = 0
+                for seq in range(self._confirmed_entries):
+                    self._ensure_available()
+                    size, index, pos, span = _ENTRY.unpack_from(self._data, offset)
+                    offset += _ENTRY.size
+                    if (index != seq or pos != copy.confirmed_position
+                            or size > self._confirmed_used - offset):
+                        raise EngineError(ErrorCode.E_MALFORMED, "indexation de transfert invalide")
+                    packet = bytes(memoryview(self._data)[offset:offset + size])
+                    received = exchange(packet)
+                    if type(received) is not bytes or received != packet:
+                        raise EngineError(ErrorCode.E_MALFORMED, "transfert de journal altéré")
+                    copy.append(received)
+                    copy.confirm(seq)
+                    if copy.confirmed_position != pos + span:
+                        raise EngineError(ErrorCode.E_MALFORMED, "longueur de transfert invalide")
+                    offset += size
+                self._ensure_available()
+                if offset != self._confirmed_used or copy.confirmed_position != self._confirmed_position:
+                    raise EngineError(ErrorCode.E_INVALID_STATE, "préfixe incomplet")
+                return copy
+            except BaseException:
+                copy.close()
+                raise
+
     def replay(self, engine, session_id: str):
         """Réserve une nouvelle session et rejoue les formes originales confirmées.
 
