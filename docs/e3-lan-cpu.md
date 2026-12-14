@@ -18,3 +18,18 @@ Une chauffe de 8 sorties et une calibration de 24 précèdent quatre séries de 
 Le [premier essai](../bench/results/e3_lan_cpu_windows.json) utilise les agents de 607e9ea sans réglage TCP_NODELAY explicite. Les workers locaux l’utilisent déjà. Les 256 sorties mesurées de chaque configuration concordent. Les trames d’activation représentent 7 544 octets côté client et 31 616 octets entre étages par série LAN.
 
 Ce témoin CPU ne valide ni le profil M1 ni les conditions de RTT, pertes et débit contrôlés de la recette E3.
+
+## Résultats du 14 décembre 2026
+
+Le [deuxième essai](../bench/results/e3_lan_cpu_windows_nodelay.json) utilise la révision 0e14d8f sur les deux PC. Le réglage TCP_NODELAY est actif sur les sockets TCP des agents. Les mêmes 256 sorties mesurées concordent avec le témoin. Les deux campagnes sont successives, donc les variations du Wi-Fi et de la charge des PC peuvent aussi affecter les écarts.
+
+| Configuration | Premier token (ms) | ITL médiane (ms) | ITL p95 (ms) | Débit (tokens/s) |
+| --- | ---: | ---: | ---: | ---: |
+| Monolithe local, première campagne | 2,50 | 1,38 | 1,84 | 697,4 |
+| Deux workers locaux, première campagne | 3,33 | 1,82 | 2,28 | 535,6 |
+| LAN, première campagne | 42,70 | 47,43 | 51,80 | 31,9 |
+| Monolithe local, deuxième campagne | 2,46 | 1,36 | 1,63 | 720,7 |
+| Deux workers locaux, deuxième campagne | 3,07 | 1,78 | 2,17 | 546,6 |
+| LAN avec TCP_NODELAY | 21,17 | 11,65 | 13,57 | 85,4 |
+
+Sur les deux PC, le débit observé est multiplié par 2,68 et la médiane des intervalles baisse de 75,4 %. La calibration de la seconde campagne prévoit 12,30 ms par token, soit un écart de 5,3 % rapporté à la prévision. Le surcoût médian du saut intermachines passe de 41,94 à 6,70 ms et dépasse encore la cible E3 de 1 ms. Le témoin local complet reste plus rapide sur ce petit modèle.
