@@ -27,3 +27,14 @@ Pour deux hôtes, conserver les clés privées sur leurs machines respectives et
 ## Limites
 
 L’expérience couvre un saut entre agents de confiance préconfigurés. Les deux agents voient les données en clair à leurs extrémités. Le service d’écoute, la limitation des connexions, la protection des ports locaux, la distribution persistante des révocations, l’enrôlement, le plan de contrôle mTLS et QUIC restent à intégrer. Le profil de poids M1 épinglé reste limité à la boucle locale. La recette M1 distante demande le chemin signé de T-053. Aucun résultat de performance LAN ou d’isolation n’est déduit des tests locaux.
+
+## Essai ponctuel Windows sur deux PC personnels
+
+Le script `scripts/test-lan.cmd` crée l’environnement isolé `.venv/lan-cpu` sur chaque PC et installe PyTorch 2.15.0 CPU et les dépendances du test. Prévoir Python 64 bits 3.11 à 3.14 avec le lanceur `py`, Internet pour la première installation et un réseau local de confiance. La carte graphique reste inutilisée. Le modèle de développement est initialisé en mémoire. Le plafond de 2 Gio et 50 % du CPU concerne le worker du portable, les autres processus consomment aussi de la RAM.
+
+1. Mettre les deux dépôts à la même révision. Sur le PC principal, lancer `ipconfig` et relever l’IPv4 de l’interface LAN active.
+2. Sur le portable, dans PowerShell à la racine du dépôt, exécuter `.\scripts\test-lan.cmd ryzen IP_DU_PC_PRINCIPAL`. Le serveur choisit l’interface vers ce pair, écoute sur TCP 49381 et refuse les autres IPv4 sources. Ne pas exposer ce port sur Internet. En cas de blocage, vérifier le réseau invité et le pare-feu sans désactiver les protections.
+3. Dans les cinq minutes, lancer sur le PC principal la commande affichée par le portable, de la forme `.\scripts\test-lan.cmd principal IP_DU_PORTABLE`. Comparer directement les huit groupes hexadécimaux sur les deux écrans. Taper OUI des deux côtés uniquement en cas de correspondance intégrale. Sinon arrêter les deux commandes. Chaque tentative génère de nouvelles clés.
+4. Le principal vérifie les 16 tokens contre un témoin CPU complet et affiche uniquement les métriques et le verdict. Sur le portable, vérifier `stop_complete` et `kv_after_stop`. Un arrêt propre seul ne prouve pas une génération réussie. La fin de la commande ferme l’écoute.
+
+L’autorité éphémère du portable signe les deux certificats et une liste vide pour cette seule expérience. Le premier échange transporte uniquement des données publiques. L’approbation humaine porte sur les 128 premiers bits du SHA-256 de l’ensemble échangé, incluant les clés des deux pairs. Elle précède l’authentification Noise. Ce mode de test à usage unique ne remplace pas le provisionnement administré décrit plus haut.
