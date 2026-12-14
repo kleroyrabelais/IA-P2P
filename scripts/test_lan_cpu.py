@@ -116,31 +116,41 @@ def accept(listener, allowed):
     return conn
 
 
-def ryzen(peer, port=PORT, approve=confirm, ready=None):
+def ryzen(peer, port=PORT, approve=confirm, ready=None, *, failure=False):
     host = local_ip(peer)
     worker = launch_worker(7, CUT, MODEL.n_layers, quota=QuotaSpec(cpu_percent=50, ram_bytes=2 << 30))
     try:
         with socket.create_server((host, port), backlog=1) as listener:
             listener.settimeout(300)
-            print(f"Worker CPU prêt. Sur le PC principal : .\\scripts\\test-lan.cmd principal {host}", flush=True)
+            mode = " --panne" if failure else ""
+            print(f"Worker CPU prêt. Sur le PC principal : .\\scripts\\test-lan.cmd principal {host}{mode}", flush=True)
             if ready:
                 ready(listener.getsockname()[1])
             with accept(listener, peer) as sock:
                 route = pair(sock, True, approve)
             with accept(listener, peer) as sock:
+                if failure:
+                    from bench.e7_lan_cpu import interrupt
+                    interrupt(sock, route, worker)
+                    return
                 try:
                     serve_agent(sock, route, worker.port, timeout=60)
                 except P2PError as exc:
                     if exc.code != ErrorCode.E_PEER_LOST:
                         raise
     finally:
-        stats = worker.local_stop()
-        print(json.dumps({"stop_complete": stats["complete"], "kv_after_stop": stats["kv_reserved_bytes"]}))
+        if worker.proc.poll() is None:
+            stats = worker.local_stop()
+            print(json.dumps({"stop_complete": stats["complete"], "kv_after_stop": stats["kv_reserved_bytes"]}))
+        else:
+            worker.stop()
+            if not failure:
+                raise RuntimeError("arrêt imprévu du worker")
     if not stats["complete"] or stats["kv_reserved_bytes"] != 0:
         raise RuntimeError("arrêt incomplet")
 
 
-def principal(peer, port=PORT, approve=confirm, experiment=None):
+def principal(peer, port=PORT, approve=confirm, experiment=None, *, bridge=forward_agent):
     with socket.create_connection((peer, port), timeout=15) as sock:
         route = pair(sock, False, approve)
     with socket.create_server(("127.0.0.1", 0), backlog=1) as listener:
@@ -151,9 +161,9 @@ def principal(peer, port=PORT, approve=confirm, experiment=None):
             def relay():
                 with accept(listener, "127.0.0.1") as conn:
                     try:
-                        forward_agent(conn, route, peer, port, timeout=60)
+                        bridge(conn, route, peer, port, timeout=60)
                     except P2PError as exc:
-                        if exc.code != ErrorCode.E_PEER_LOST:
+                        if bridge is not forward_agent or exc.code != ErrorCode.E_PEER_LOST:
                             raise
             with ThreadPoolExecutor(1) as pool:
                 future = pool.submit(relay)
@@ -179,12 +189,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("role", choices=["ryzen", "principal"])
     parser.add_argument("peer", type=address)
+    parser.add_argument("--panne", action="store_true", help="T-043 : interrompre le worker d'essai du Ryzen")
     args = parser.parse_args()
     if local_ip(args.peer) == args.peer:
         parser.error("indiquer l’adresse de l’autre PC")
     try:
         if args.role == "ryzen":
-            ryzen(args.peer)
+            ryzen(args.peer, failure=args.panne)
+        elif args.panne:
+            from bench.e7_lan_cpu import Recovery
+            test = Recovery()
+            print(json.dumps(principal(args.peer, experiment=test.generate, bridge=test.bridge)))
         else:
             print(json.dumps(principal(args.peer)))
     except (OSError, EOFError, P2PError, ValueError, RuntimeError) as exc:

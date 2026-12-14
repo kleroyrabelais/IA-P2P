@@ -54,3 +54,20 @@ Qwen M1 utilise les couches [24, 28) sur une seule RTX 5090. Le profil de 4 096 
 | Référence CPU | 8 000 | 125,7 ms | 121,2 ms | 512 228 |
 
 Les 50 reprises mesurées conservent les logits et ignorent le doublon. L’écart maximal à la prévision atteint 7,3 % sur M1 et 16,5 % sur CPU. À 8 000 positions sur CPU, la médiane avec miroir dépasse celle sans miroir de 4,5 ms. Cinq essais ne permettent pas de conclure à un bénéfice du miroir dans ce cas.
+
+## Perte du worker sur le LAN Windows
+
+Le mode `--panne` de T-043 est limité au banc CPU de développement à deux étages, un seul pas en vol, une session et un secours local préchargé. Suivre la procédure d’[appairage de T-038](adr/0017-route-privee.md) avec les deux commandes suivantes, chacune à la racine du dépôt correspondant.
+
+```powershell
+# Sur le portable
+.\scripts\test-lan.cmd ryzen IP_DU_PRINCIPAL --panne
+# Sur le principal
+.\scripts\test-lan.cmd principal IP_DU_PORTABLE --panne
+```
+
+Le portable doit armer lui-même l’arrêt. Le réseau ne transporte aucune commande de destruction de processus. L’agent du portable arrête uniquement le worker créé par le banc, après réception de sa réponse d’index 16 et avant son envoi au principal. La preuve attendue sur le portable est `worker_stopped=true`, avec 16 réponses livrées et une réponse retenue. L’arrêt forcé du processus ne fournit pas de preuve d’effacement préalable de son KV.
+
+Le premier worker reste en service. Son agent conserve les trames de frontière dans un journal de 1 Mio et attend la confirmation du client avant de valider chaque pas. Seule une perte de pair pendant un pas avec un préfixe confirmé autorise la bascule. Les erreurs de confiance et de protocole interrompent le banc. Le secours a déjà négocié le même manifeste et la même classe numérique sur boucle locale. Il reçoit SESSION_OPEN puis les trames confirmées dans l’ordre d’origine. Chaque réponse de rejeu est comparée à la sortie déjà confirmée et reste interne à l’agent. Toute divergence arrête le test.
+
+Le pas en attente est soumis une fois au secours. Les index livrés au client doivent être contigus et la séquence complète de 64 sorties doit correspondre au témoin monolithique. Le chronomètre de reprise démarre à la détection de la perte et s’arrête à la confirmation du pas en attente. L’intervalle entre confirmations comprend aussi le calcul distant perdu, l’arrêt et sa détection. Le rapport indique les octets applicatifs rejoués localement. Le contrôle final porte sur le tampon du journal source après fermeture.

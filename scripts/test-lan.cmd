@@ -16,5 +16,5 @@ if errorlevel 1 (
     "%P%" -m pip install --disable-pip-version-check --only-binary=:all: --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu || exit /b 1
     "%P%" -m pip install --disable-pip-version-check --only-binary=:all: "numpy>=1.26" "cryptography>=42" "jsonschema>=4.20" noiseprotocol==0.3.1 || exit /b 1
 )
-"%P%" scripts\test_lan_cpu.py %*
+"%P%" -m scripts.test_lan_cpu %*
 exit /b %errorlevel%
