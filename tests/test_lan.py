@@ -96,6 +96,23 @@ def test_large_records_and_tamper(pair):
             receiver.recv(1)
 
 
+def test_tcp_agents_send_small_records_without_nagle(pair):
+    client, server, _ = pair
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        listener.settimeout(5)
+        with socket.create_connection(listener.getsockname(), timeout=5) as a:
+            b, _ = listener.accept()
+            with b, ThreadPoolExecutor(1) as pool:
+                b.settimeout(5)
+                for sock in (a, b):
+                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 0)
+                f = pool.submit(_Channel, b, server, False)
+                _Channel(a, client, True)
+                f.result(5)
+                for sock in (a, b):
+                    assert sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) == 1
+
+
 def test_authenticated_pipeline_and_live_revocation(pair):
     client, server, lists = pair
     server = replace(server, revocations=lambda snapshot=lists[0]: snapshot)

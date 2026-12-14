@@ -1,0 +1,533 @@
+{
+  "task": "T-039",
+  "scope": "development CPU, single / local split / private link",
+  "torch": "2.15.0+cpu",
+  "same_as_reference": true,
+  "calibration": {
+    "lan": {
+      "prompt_tokens": 32,
+      "generated_tokens": 24,
+      "ttft_s": 0.08595900000000256,
+      "itl_p50_s": 0.053955400000631926,
+      "itl_p95_s": 0.06311650999996346,
+      "decode_tokens_per_s": 25.635592724427774,
+      "total_s": 0.9832074000005377,
+      "bytes_sent_per_hop": [
+        2984,
+        16816
+      ],
+      "bytes_received": 5732,
+      "overhead_p50_s_per_hop": [
+        0.0004228505010406822,
+        0.029634299500000003
+      ],
+      "overhead_p95_s_per_hop": [
+        0.00047609514905622933,
+        0.05864685
+      ],
+      "compute_p50_s_per_stage": [
+        0.0005962000000000001,
+        0.003534
+      ],
+      "decode_compute_s": [
+        0.0005928,
+        0.0034852
+      ],
+      "decode_overhead_s": [
+        0.0004216010004573949,
+        0.0493407
+      ]
+    },
+    "split": {
+      "prompt_tokens": 32,
+      "generated_tokens": 24,
+      "ttft_s": 0.004221000001052744,
+      "itl_p50_s": 0.001893799999379553,
+      "itl_p95_s": 0.002164509999056463,
+      "decode_tokens_per_s": 522.4980860728397,
+      "total_s": 0.04829690000042319,
+      "bytes_sent_per_hop": [
+        2984,
+        16816
+      ],
+      "bytes_received": 5732,
+      "overhead_p50_s_per_hop": [
+        0.00032730099877712685,
+        0.00028405
+      ],
+      "overhead_p95_s_per_hop": [
+        0.00043680014959742184,
+        0.000367169
+      ],
+      "compute_p50_s_per_stage": [
+        0.00054115,
+        0.0006514
+      ],
+      "decode_compute_s": [
+        0.000537,
+        0.00065
+      ],
+      "decode_overhead_s": [
+        0.0003259009987868592,
+        0.0002839
+      ]
+    },
+    "single": {
+      "prompt_tokens": 32,
+      "generated_tokens": 24,
+      "ttft_s": 0.0023338999999396037,
+      "itl_p50_s": 0.0013705000001209555,
+      "itl_p95_s": 0.0017306800004007526,
+      "decode_tokens_per_s": 708.0234448106717,
+      "total_s": 0.03487409999979718,
+      "bytes_sent_per_hop": [
+        2984
+      ],
+      "bytes_received": 5156,
+      "overhead_p50_s_per_hop": [
+        0.0002826000005144859
+      ],
+      "overhead_p95_s_per_hop": [
+        0.0003151150001047563
+      ],
+      "compute_p50_s_per_stage": [
+        0.0010282
+      ],
+      "decode_compute_s": [
+        0.001028
+      ],
+      "decode_overhead_s": [
+        0.0002815999997737818
+      ]
+    }
+  },
+  "samples": {
+    "single": [
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.0025134999996225815,
+        "itl_p50_s": 0.0013810000000376021,
+        "itl_p95_s": 0.001879430000008142,
+        "decode_tokens_per_s": 692.3586681636706,
+        "total_s": 0.09356239999942773,
+        "bytes_sent_per_hop": [
+          7544
+        ],
+        "bytes_received": 13636,
+        "overhead_p50_s_per_hop": [
+          0.00028699999948120675
+        ],
+        "overhead_p95_s_per_hop": [
+          0.000350210000632978
+        ],
+        "compute_p50_s_per_stage": [
+          0.00104215
+        ],
+        "decode_compute_s": [
+          0.0010416
+        ],
+        "decode_overhead_s": [
+          0.00028689999947967005
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.002453899998727138,
+        "itl_p50_s": 0.00138390000029176,
+        "itl_p95_s": 0.0017928900006154436,
+        "decode_tokens_per_s": 702.4249269357509,
+        "total_s": 0.0921902999998565,
+        "bytes_sent_per_hop": [
+          7544
+        ],
+        "bytes_received": 13636,
+        "overhead_p50_s_per_hop": [
+          0.0002876499992669327
+        ],
+        "overhead_p95_s_per_hop": [
+          0.00036174500039882487
+        ],
+        "compute_p50_s_per_stage": [
+          0.0010357
+        ],
+        "decode_compute_s": [
+          0.0010355
+        ],
+        "decode_overhead_s": [
+          0.00028739999935131056
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.002517900000384543,
+        "itl_p50_s": 0.001396999999997206,
+        "itl_p95_s": 0.0019097199994575931,
+        "decode_tokens_per_s": 674.0130523177119,
+        "total_s": 0.0960374000005686,
+        "bytes_sent_per_hop": [
+          7544
+        ],
+        "bytes_received": 13636,
+        "overhead_p50_s_per_hop": [
+          0.00029784999931475615
+        ],
+        "overhead_p95_s_per_hop": [
+          0.0003720450008202739
+        ],
+        "compute_p50_s_per_stage": [
+          0.00105045
+        ],
+        "decode_compute_s": [
+          0.0010493
+        ],
+        "decode_overhead_s": [
+          0.0002970999989309581
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.002483800000845804,
+        "itl_p50_s": 0.0013698000002477784,
+        "itl_p95_s": 0.0017021100004058095,
+        "decode_tokens_per_s": 722.2426666660294,
+        "total_s": 0.08976810000058322,
+        "bytes_sent_per_hop": [
+          7544
+        ],
+        "bytes_received": 13636,
+        "overhead_p50_s_per_hop": [
+          0.00027299999986090697
+        ],
+        "overhead_p95_s_per_hop": [
+          0.0003078599999116431
+        ],
+        "compute_p50_s_per_stage": [
+          0.0010357
+        ],
+        "decode_compute_s": [
+          0.0010352
+        ],
+        "decode_overhead_s": [
+          0.00027280000003145543
+        ]
+      }
+    ],
+    "split": [
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.002964399998745648,
+        "itl_p50_s": 0.001804400000764872,
+        "itl_p95_s": 0.002231249999749707,
+        "decode_tokens_per_s": 538.2876301474228,
+        "total_s": 0.12005589999898802,
+        "bytes_sent_per_hop": [
+          7544,
+          31616
+        ],
+        "bytes_received": 15172,
+        "overhead_p50_s_per_hop": [
+          0.0003163504998742947,
+          0.00026495
+        ],
+        "overhead_p95_s_per_hop": [
+          0.00039297600109063346,
+          0.0003186698499999999
+        ],
+        "compute_p50_s_per_stage": [
+          0.0005416500000000001,
+          0.0006324
+        ],
+        "decode_compute_s": [
+          0.0005414,
+          0.0006319
+        ],
+        "decode_overhead_s": [
+          0.0003158009995452352,
+          0.0002646
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.0036618999984057155,
+        "itl_p50_s": 0.0018315000015718397,
+        "itl_p95_s": 0.0022931700008484764,
+        "decode_tokens_per_s": 532.9394656825118,
+        "total_s": 0.12195559999963734,
+        "bytes_sent_per_hop": [
+          7544,
+          31616
+        ],
+        "bytes_received": 15172,
+        "overhead_p50_s_per_hop": [
+          0.00031815049974388626,
+          0.00027634999999999997
+        ],
+        "overhead_p95_s_per_hop": [
+          0.00038822015048645884,
+          0.00033218399999999996
+        ],
+        "compute_p50_s_per_stage": [
+          0.00055715,
+          0.0006452
+        ],
+        "decode_compute_s": [
+          0.000557,
+          0.000645
+        ],
+        "decode_overhead_s": [
+          0.000316801000086776,
+          0.0002759
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.0029948999999760417,
+        "itl_p50_s": 0.001765299999533454,
+        "itl_p95_s": 0.002266970000346191,
+        "decode_tokens_per_s": 542.0189431353784,
+        "total_s": 0.11928099999931874,
+        "bytes_sent_per_hop": [
+          7544,
+          31616
+        ],
+        "bytes_received": 15172,
+        "overhead_p50_s_per_hop": [
+          0.00030950049948383774,
+          0.000268799
+        ],
+        "overhead_p95_s_per_hop": [
+          0.00036513015017514914,
+          0.00034082
+        ],
+        "compute_p50_s_per_stage": [
+          0.0005380999999999999,
+          0.0006268000000000001
+        ],
+        "decode_compute_s": [
+          0.000538,
+          0.0006262
+        ],
+        "decode_overhead_s": [
+          0.0003093009990174547,
+          0.000268799
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.003694000000905362,
+        "itl_p50_s": 0.001832599999033846,
+        "itl_p95_s": 0.00230202999937319,
+        "decode_tokens_per_s": 530.0067975550947,
+        "total_s": 0.12261600000056205,
+        "bytes_sent_per_hop": [
+          7544,
+          31616
+        ],
+        "bytes_received": 15172,
+        "overhead_p50_s_per_hop": [
+          0.00031200050023302855,
+          0.0002754995
+        ],
+        "overhead_p95_s_per_hop": [
+          0.00039416600051913307,
+          0.00034636499999999995
+        ],
+        "compute_p50_s_per_stage": [
+          0.0005487000000000001,
+          0.0006472
+        ],
+        "decode_compute_s": [
+          0.0005479,
+          0.0006464
+        ],
+        "decode_overhead_s": [
+          0.0003120000001287088,
+          0.0002754
+        ]
+      }
+    ],
+    "lan": [
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.022333099999741535,
+        "itl_p50_s": 0.04776569999921776,
+        "itl_p95_s": 0.05274467000072036,
+        "decode_tokens_per_s": 31.474848448597736,
+        "total_s": 2.0240422999995644,
+        "bytes_sent_per_hop": [
+          7544,
+          31616
+        ],
+        "bytes_received": 15172,
+        "overhead_p50_s_per_hop": [
+          0.00038275049974983554,
+          0.0198891495
+        ],
+        "overhead_p95_s_per_hop": [
+          0.0005011050000189081,
+          0.047532634
+        ],
+        "compute_p50_s_per_stage": [
+          0.00060045,
+          0.00357755
+        ],
+        "decode_compute_s": [
+          0.0005995,
+          0.0035685
+        ],
+        "decode_overhead_s": [
+          0.00038260099987892806,
+          0.030411299
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.06305909999900905,
+        "itl_p50_s": 0.04723369999919669,
+        "itl_p95_s": 0.05161264999969717,
+        "decode_tokens_per_s": 31.781280220573937,
+        "total_s": 2.0454435999999987,
+        "bytes_sent_per_hop": [
+          7544,
+          31616
+        ],
+        "bytes_received": 15172,
+        "overhead_p50_s_per_hop": [
+          0.00040875049998880084,
+          0.0257218495
+        ],
+        "overhead_p95_s_per_hop": [
+          0.0005871701492439634,
+          0.04685620985
+        ],
+        "compute_p50_s_per_stage": [
+          0.0006375,
+          0.0035823499999999998
+        ],
+        "decode_compute_s": [
+          0.0006364,
+          0.0035804
+        ],
+        "decode_overhead_s": [
+          0.0004088999997569248,
+          0.042703299
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.01969479999934265,
+        "itl_p50_s": 0.04761760000110371,
+        "itl_p95_s": 0.05198984000016935,
+        "decode_tokens_per_s": 31.971584062078165,
+        "total_s": 1.9902519999996002,
+        "bytes_sent_per_hop": [
+          7544,
+          31616
+        ],
+        "bytes_received": 15172,
+        "overhead_p50_s_per_hop": [
+          0.0003958005002774997,
+          0.025961448999999998
+        ],
+        "overhead_p95_s_per_hop": [
+          0.00047676099976398645,
+          0.04719104415
+        ],
+        "compute_p50_s_per_stage": [
+          0.00058585,
+          0.0035542
+        ],
+        "decode_compute_s": [
+          0.0005854,
+          0.0035422
+        ],
+        "decode_overhead_s": [
+          0.0003967009996060282,
+          0.042115599
+        ]
+      },
+      {
+        "prompt_tokens": 32,
+        "generated_tokens": 64,
+        "ttft_s": 0.07461220000004687,
+        "itl_p50_s": 0.0468946999990294,
+        "itl_p95_s": 0.0514012300000104,
+        "decode_tokens_per_s": 32.07429506426783,
+        "total_s": 2.0388614000003145,
+        "bytes_sent_per_hop": [
+          7544,
+          31616
+        ],
+        "bytes_received": 15172,
+        "overhead_p50_s_per_hop": [
+          0.0004015004990563262,
+          0.02523305
+        ],
+        "overhead_p95_s_per_hop": [
+          0.0005426360003641577,
+          0.046661979
+        ],
+        "compute_p50_s_per_stage": [
+          0.0005903,
+          0.0035782
+        ],
+        "decode_compute_s": [
+          0.0005896,
+          0.0035776
+        ],
+        "decode_overhead_s": [
+          0.0004050009986484647,
+          0.0417598
+        ]
+      }
+    ]
+  },
+  "summary": {
+    "single": {
+      "ttft_ms": 2.4986500002341927,
+      "itl_ms": 1.3824500001646811,
+      "p95_ms": 1.8361600003117928,
+      "decode_per_s": 697.3917975497108,
+      "predicted_itl_ms": 1.3095999997737817,
+      "relative_error": 0.055627672879874135,
+      "overhead_ms": [
+        0.2871499994154903
+      ]
+    },
+    "split": {
+      "ttft_ms": 3.3283999991908786,
+      "itl_ms": 1.8179500011683558,
+      "p95_ms": 2.2800700005973336,
+      "decode_per_s": 535.6135479149673,
+      "predicted_itl_ms": 1.7968009987868594,
+      "relative_error": 0.011770364328479221,
+      "overhead_ms": [
+        0.313900499836972,
+        0.2720995
+      ]
+    },
+    "lan": {
+      "ttft_ms": 42.69609999937529,
+      "itl_ms": 47.4256500001502,
+      "p95_ms": 51.80124499993326,
+      "decode_per_s": 31.87643214132605,
+      "predicted_itl_ms": 53.840301000457394,
+      "relative_error": 0.11914218310653013,
+      "overhead_ms": [
+        0.4008509991272464,
+        41.937699499999994
+      ]
+    }
+  }
+}

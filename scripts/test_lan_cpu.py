@@ -140,7 +140,7 @@ def ryzen(peer, port=PORT, approve=confirm, ready=None):
         raise RuntimeError("arrêt incomplet")
 
 
-def principal(peer, port=PORT, approve=confirm):
+def principal(peer, port=PORT, approve=confirm, experiment=None):
     with socket.create_connection((peer, port), timeout=15) as sock:
         route = pair(sock, False, approve)
     with socket.create_server(("127.0.0.1", 0), backlog=1) as listener:
@@ -159,13 +159,18 @@ def principal(peer, port=PORT, approve=confirm):
                 future = pool.submit(relay)
                 cfg = PipelineConfig.for_local_model(MODEL, 7, worker.port, privacy=route.profile, timeout_s=60)
                 with PipelineClient(cfg) as pipe:
-                    sid, prompt, params = os.urandom(16), [1, 2, 3, 4, 5], SamplingParams(temperature=0.0)
-                    ref = reference_generate(MODEL, 7, prompt, 16, params, sid)
-                    result = pipe.generate(prompt, 16, params, session_id=sid)
-                    metrics = result.metrics
-                    if result.tokens != ref or len(ref) != 16 or len(metrics.bytes_sent_per_hop) != 2:
-                        raise RuntimeError("génération différente du témoin")
+                    report = (experiment or smoke)(pipe)
                 future.result(65)
+    return report
+
+
+def smoke(pipe):
+    sid, prompt, params = os.urandom(16), [1, 2, 3, 4, 5], SamplingParams(temperature=0.0)
+    ref = reference_generate(MODEL, 7, prompt, 16, params, sid)
+    result = pipe.generate(prompt, 16, params, session_id=sid)
+    metrics = result.metrics
+    if result.tokens != ref or len(ref) != 16 or len(metrics.bytes_sent_per_hop) != 2:
+        raise RuntimeError("génération différente du témoin")
     return {"same_as_reference": True, "generated_count": len(ref), "stages": 2,
             "ttft_ms": round(metrics.ttft_s * 1000, 2), "itl_ms": round(median(metrics.itl_s) * 1000, 2)}
 

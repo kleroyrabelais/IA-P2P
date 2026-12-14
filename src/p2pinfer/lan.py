@@ -141,6 +141,10 @@ class _Channel:
         except ImportError:
             raise ProtocolError(ErrorCode.E_UNSUPPORTED, "installer p2pinfer[lan]") from None
         self.sock, self.route, self.initiator = sock, route, initiator
+        # Les crédits et les réponses sont de petites trames consécutives.
+        # Même politique d'envoi immédiat que les liens TCP des workers.
+        if sock.family in (socket.AF_INET, socket.AF_INET6):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.invalid = NoiseInvalidMessage
         self.pending = b""
         remote, other = route.check(initiator)
