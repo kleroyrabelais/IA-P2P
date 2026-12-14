@@ -2,6 +2,7 @@ import hashlib
 import json
 import math
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -13,6 +14,24 @@ from p2pinfer.model import PartitionSpec
 from p2pinfer.partitioner import layout, model_config, runtime, sha, tensor_shapes
 from p2pinfer.qwen_m1 import QwenM1Config
 from p2pinfer.qwen_signed import hf_config, validate, verified_partition
+
+
+def test_published_cuda_generation_matches_signed_cpu_plan():
+    root = Path(__file__).resolve().parents[1] / "bench" / "results"
+    cpu = json.loads((root / "signed_qwen_cpu.json").read_bytes())
+    cuda = json.loads((root / "signed_qwen_cuda.json").read_bytes())
+    assert cuda["signature_verified"] is True
+    for key in ("manifest_sha256", "partitions_verified", "tensors_bit_exact", "weights_bytes", "plan"):
+        assert cuda[key] == cpu[key]
+    plan, launch = cuda["plan"], cuda["launch"]
+    assert plan["manifest_sha256"] == cuda["manifest_sha256"]
+    assert launch["signed_partitions"] is True and launch["identical_to_monolithic"] is True
+    assert launch["generated_tokens"] == cuda["requested_tokens"] == 9
+    assert cuda["prompt_length"] + launch["generated_tokens"] - 1 == plan["context"]
+    assert len(launch["stages"]) == 2
+    assert launch["stages"] == [
+        {"host_id": stage["host_id"], "layer_range": stage["layer_range"]} for stage in plan["slices"]
+    ]
 
 
 def signed_fixture():

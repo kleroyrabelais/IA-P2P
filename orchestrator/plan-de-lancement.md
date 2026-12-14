@@ -57,7 +57,7 @@ Lance un worker par tranche sur 127.0.0.1, génère `--tokens` tokens en glouton
 génération monolithique. Limites actuelles :
 
 - le modèle de développement utilise `--seed` et exige son manifeste exact ;
-- le profil Qwen M1 signé utilise `--qwen-partitions DOSSIER`, sans `--seed`. Le manifeste et les clés publiques sont vérifiés puis transmis aux workers. Un monolithe est exécuté avant la chaîne planifiée pour comparer les tokens greedy. La publication réelle est vérifiée sur CPU ; cette recette CUDA reste à exécuter ([T-053](../docs/adr/0015-manifestes-signes-m1.md)) ;
+- le profil Qwen M1 signé utilise `--qwen-partitions DOSSIER`, sans `--seed`. Le manifeste et les clés publiques sont vérifiés puis transmis aux workers. Un monolithe est exécuté avant la chaîne planifiée pour comparer les tokens greedy. La publication réelle a été vérifiée sur CPU et les deux étages ont reproduit les 9 tokens du témoin sur une RTX 5090 ([T-053](../docs/adr/0015-manifestes-signes-m1.md)) ;
 - le prompt (vocabulaire, contexte) est vérifié avant le lancement du premier worker ;
 - un plan infaisable, ou invalide au sens M2 avec `--m2`, ne lance aucun worker.
 

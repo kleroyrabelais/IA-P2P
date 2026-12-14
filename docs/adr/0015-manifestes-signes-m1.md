@@ -5,7 +5,7 @@
 - **Confiance.** `qwen_signed.validate` vérifie la signature avec les clés explicitement fournies, l'expiration et la révocation du manifeste, puis contrôle l'architecture complète, les inventaires, les frontières, les budgets et l'alignement de la coupure. Les poids ne sont pas comparés à une liste d'empreintes prédéfinie : leur autorité est le manifeste signé. Une copie temporaire de chaque fichier est vérifiée chunk par chunk puis ouverte par safetensors. Tout l'inventaire physique d'une partition est contrôlé avant le transfert de ses poids en VRAM. Aucun code du dossier modèle n'est chargé.
 - **Intégration.** `worker --qwen-partitions DOSSIER --manifest FICHIER --trusted-keys CLÉS` charge la plage demandée. `launch-plan --launch --qwen-partitions DOSSIER` propage aux workers le manifeste vérifié, les clés publiques et les paramètres du plan. Il exécute un témoin monolithe, puis les plages prévues, et compare les tokens greedy. Le handshake et l'identité de rejeu utilisent l'empreinte du manifeste signé. L'ancien `--qwen-m1` épinglé reste disponible séparément ; aucune confiance implicite dans une clé de développement n'est ajoutée au nouveau chemin.
 - **Validation CPU.** Tests des signatures incorrectes, clés inconnues, manifestes révoqués ou expirés, biais absents, formes/dtypes incorrects, contrats runtime et coupures incompatibles, contenus physiques altérés et arguments transmis aux workers. Le rapport `bench/results/signed_qwen_cpu.json` atteste la signature, les 30 partitions et les 339 tenseurs du modèle local comparés bit à bit aux shards source (15 231 233 024 octets de poids).
-- **Limite de recette.** La génération CUDA par le chemin signé reste à exécuter ; elle a été différée à la demande de l'utilisateur pour poursuivre les tests CPU. Le résultat E2 de T-037 concerne le chemin épinglé et ne constitue pas cette nouvelle preuve. Le transport demeure loopback ; T-038 porte l'authentification LAN.
+- **Validation CUDA du 14 décembre 2026.** Sur une RTX 5090 en BF16, le banc réutilise la publication CPU et vérifie à nouveau sa signature et les poids. Le témoin signé `[0, 28)` puis les deux workers `[0, 17)` et `[17, 28)` ont généré les mêmes 9 tokens gloutons pour une entrée synthétique de 16 positions. Le [rapport CUDA](../../bench/results/signed_qwen_cuda.json) couvre la génération sur boucle locale avec deux budgets logiques partageant une carte. La comparaison porte sur les tokens. L’égalité bit à bit des logits du chemin épinglé relève de T-037. La validation sur deux machines reste ouverte.
 
 ## Reproduction
 
@@ -17,7 +17,7 @@ py bench/signed_qwen.py SOURCE_HF models/qwen-m1-signed --prepare-only --report 
 
 Le dossier de sortie ne doit pas déjà exister. Pour revérifier une publication existante, ajouter `--existing`. Les poids locaux et la clé publique sont conservés dans `models/`, ignoré par Git.
 
-Recette CUDA ultérieure, lorsque 19 Gio de VRAM sont libres :
+Recette CUDA avec 19 Gio de VRAM libres au minimum
 
 ```powershell
 py bench/signed_qwen.py SOURCE_HF models/qwen-m1-signed --existing --report bench/results/signed_qwen_cuda.json

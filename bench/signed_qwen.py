@@ -1,7 +1,7 @@
 """T-053 : publication signée M1 et recette du lancement planifié.
 
 Préparation CPU : py bench/signed_qwen.py SOURCE SORTIE --prepare-only --report RAPPORT
-Recette CUDA ultérieure : py bench/signed_qwen.py SOURCE SORTIE --existing --report RAPPORT
+Recette CUDA : py bench/signed_qwen.py SOURCE SORTIE --existing --report RAPPORT
 La clé privée est éphémère ; seules la publication et sa clé publique sont conservées.
 """
 import argparse
@@ -85,7 +85,13 @@ def run(source, output, existing=False, prepare_only=False):
     if not prepare_only:
         if not torch.cuda.is_available() or torch.cuda.mem_get_info()[0] < 19 * (1 << 30):
             raise RuntimeError("19 Gio libres requis avant la recette CUDA")
+        from p2pinfer.qwen_m1 import numerical_class
+        result.update(scope="CPU source roundtrip and CUDA signed generation on loopback",
+                      gpu=torch.cuda.get_device_name(), numeric_class=numerical_class(),
+                      prompt_length=16, requested_tokens=9)
         result["launch"] = run_signed_loopback(plan, manifest, keys, output, list(range(1, 17)), 9)
+        if result["launch"]["generated_tokens"] != result["requested_tokens"] or len(result["launch"]["stages"]) != 2:
+            raise RuntimeError("génération incomplète ou plan à deux étages attendu")
         if not result["launch"]["identical_to_monolithic"]:
             raise RuntimeError("sortie signée distincte du monolithe")
     return result
