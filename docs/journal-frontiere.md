@@ -94,3 +94,32 @@ M1 entre machines et le contexte de 8 000 restent ouverts.
 
 Avec le répertoire et les clés locales préalablement vérifiés et 24 Gio libres,
 lancer `py -m bench.e7_signed_worker models/qwen-m1-signed --report reprise.json`.
+
+### E7 à 8 000 positions sur Qwen
+
+Le [rapport RTX 5090](../bench/results/e7_qwen_8k_rtx5090.json) utilise le
+[profil local expérimental](adr/0018-banc-m1-local.md) de 8 192 positions.
+Les poids épinglés sont vérifiés. Ce profil reste hors du chemin signé du LAN.
+
+```powershell
+py -m bench.e7_recovery DOSSIER_QWEN --experimental-8k --output e7-long.json
+```
+
+Le préfixe commun commence par 4 096 positions de Prefill, suivies de 3 904
+Decode unitaires. Après perte simulée du KV de [24, 28), le secours chaud
+rejoue 3 905 trames confirmées. La réponse en attente porte l’index 3 905.
+Sa confirmation porte la longueur à 8 001 et le prochain index à 3 906.
+
+| Journal | Prévision locale | Médiane observée | Octets copiés pendant la reprise |
+| --- | ---: | ---: | ---: |
+| Miroir préparé | 24,03 s | 23,93 s | 0 |
+| Transfert à la demande | 25,08 s | 25,05 s | 57 789 170 |
+
+Les deux écarts restent sous 1 %, pour une limite de 25 %. Les cinq paires
+mesurées réutilisent le même préfixe. Chaque essai réserve et reconstruit un
+nouveau KV. Le dernier pas confirmé et sa continuation sont identiques à
+l’octet près et la réponse tardive est ignorée. La copie anticipée déplace
+le transfert hors de la période d’interruption. Le rejeu reste nécessaire
+et prend près de 24 s. Détection, reconnexion et chargement sont exclus.
+Les résultats à 1 000 et 4 000 ci-dessus utilisent des préfixes beaucoup
+moins fragmentés. Les durées ne s’extrapolent donc pas par simple proportion.

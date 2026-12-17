@@ -1,0 +1,223 @@
+{
+  "experiment": "E7",
+  "scope": "experimental local unsigned, socketpair, warm standby, simulated KV loss",
+  "profile": "e7-qwen-local-8192-v1",
+  "max_context": 8192,
+  "fingerprint": "8edea52c568e9ca58893ac3c4bf9dbbb068505f61b2809550cbf8b81bdd3d488",
+  "numeric_class": "qwen-m1-1/cuda-13.4/sm120/bfloat16/torch-2.15.0+cu134/hf-4.57.6/eager/det-1/tf32-0/batch1-fixed/e7-local-8192-v1",
+  "partition": [
+    24,
+    28
+  ],
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "prefill": 4096,
+  "confirmed_decode_steps": 3904,
+  "shared_prefix": true,
+  "results": [
+    {
+      "n": 8000,
+      "mirror": true,
+      "calibration": null,
+      "samples": [
+        {
+          "transfer_s": 0,
+          "replay_s": 23.92370280000614,
+          "switch_s": 1.2099990271963179e-05,
+          "continuation_s": 0.006775100002414547,
+          "recovery_s": 23.930490099999588,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 0,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 0,
+          "replay_s": 23.793690100006643,
+          "switch_s": 1.340000017080456e-05,
+          "continuation_s": 0.006228500002180226,
+          "recovery_s": 23.799932200010517,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 0,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 0,
+          "replay_s": 24.0703732999973,
+          "switch_s": 1.4999997802078724e-05,
+          "continuation_s": 0.006863399990834296,
+          "recovery_s": 24.07725189998746,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 0,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 0,
+          "replay_s": 23.83894539999892,
+          "switch_s": 1.1399999493733048e-05,
+          "continuation_s": 0.006400500002200715,
+          "recovery_s": 23.845357400001376,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 0,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 0,
+          "replay_s": 24.00789559999248,
+          "switch_s": 1.170000177808106e-05,
+          "continuation_s": 0.0066916000068886206,
+          "recovery_s": 24.01459920000343,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 0,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        }
+      ],
+      "predicted_s": 24.030181900016032,
+      "median_s": 23.930490099999588,
+      "relative_error": 0.004148607797945014,
+      "within_25pct": true
+    },
+    {
+      "n": 8000,
+      "mirror": false,
+      "calibration": [
+        {
+          "transfer_s": 0.9692722999898251,
+          "replay_s": 24.023846900003264,
+          "switch_s": 1.2500007869675756e-05,
+          "continuation_s": 0.006200800009537488,
+          "recovery_s": 24.999332500010496,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 57789170,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 1.0504137000098126,
+          "replay_s": 24.217523199986317,
+          "switch_s": 1.0100004146806896e-05,
+          "continuation_s": 0.006324900008621626,
+          "recovery_s": 25.2742719000089,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 57789170,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 1.0592381000024034,
+          "replay_s": 23.92489840000053,
+          "switch_s": 8.499991963617504e-06,
+          "continuation_s": 0.0073681000067153946,
+          "recovery_s": 24.99151310000161,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 57789170,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        }
+      ],
+      "samples": [
+        {
+          "transfer_s": 1.084614599996712,
+          "replay_s": 23.958139900001697,
+          "switch_s": 9.700001101009548e-06,
+          "continuation_s": 0.006567200005520135,
+          "recovery_s": 25.04933140000503,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 57789170,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 1.084393099998124,
+          "replay_s": 24.093328500006464,
+          "switch_s": 9.399998816661537e-06,
+          "continuation_s": 0.006831099992268719,
+          "recovery_s": 25.184562099995674,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 57789170,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 1.0559732999972766,
+          "replay_s": 24.394556200000807,
+          "switch_s": 9.800001862458885e-06,
+          "continuation_s": 0.006661100007477216,
+          "recovery_s": 25.457200400007423,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 57789170,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 1.0308558999968227,
+          "replay_s": 23.75452829999267,
+          "switch_s": 9.700001101009548e-06,
+          "continuation_s": 0.006773500004783273,
+          "recovery_s": 24.792167399995378,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 57789170,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        },
+        {
+          "transfer_s": 1.0219419000059133,
+          "replay_s": 23.6730402999965,
+          "switch_s": 9.2999980552122e-06,
+          "continuation_s": 0.006532300001708791,
+          "recovery_s": 24.701523800002178,
+          "prefix_bytes": 57789170,
+          "recovery_bytes": 57789170,
+          "confirmed_position": 8001,
+          "confirmed_index": 3905,
+          "next_index": 3906,
+          "duplicate_ignored": true,
+          "bit_exact": true
+        }
+      ],
+      "predicted_s": 25.080595600025845,
+      "median_s": 25.04933140000503,
+      "relative_error": 0.0012465493451352394,
+      "within_25pct": true
+    }
+  ]
+}
