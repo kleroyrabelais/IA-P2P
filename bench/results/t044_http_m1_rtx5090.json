@@ -1,0 +1,94 @@
+{
+  "task": "T-044",
+  "scope": "signed M1, two CUDA stages on one GPU, Noise agents on loopback (TRUSTED)",
+  "two_hosts": "not evaluated: no second M1-compatible host",
+  "manifest_fields_not_checked": [
+    "tokenizer.chat_template.sha256",
+    "tokenizer.kat_token_ids_sha256"
+  ],
+  "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+  "numeric_class": "qwen-m1-1/cuda-13.4/sm120/bfloat16/torch-2.15.0+cu134/hf-4.57.6/eager/det-1/tf32-0/batch1-fixed",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "os": "Windows-11-10.0.26300-SP0",
+  "stages": [
+    [
+      0,
+      14
+    ],
+    [
+      14,
+      28
+    ]
+  ],
+  "agent_link_outcomes": {
+    "E_PEER_LOST": 31,
+    "E_UNTRUSTED": 1
+  },
+  "checks": {
+    "models": true,
+    "missing_or_wrong_key_refused": true,
+    "unsupported_parameter_refused": true,
+    "context_overflow_refused": true,
+    "refusals_reserve_nothing": true,
+    "json_and_sse_match_reference": true,
+    "disconnect_releases_both_stages": true,
+    "served_after_disconnects": true,
+    "revoked_peer_refused_before_dial": true,
+    "served_after_reinstatement": true,
+    "revocation_interrupts_open_stream": true,
+    "served_after_interruption": true,
+    "peer_loss_ends_stream_with_error": true,
+    "peer_loss_before_headers": true,
+    "tokenization_matches_transformers": true,
+    "forged_markers_stay_text": true
+  },
+  "verdict": "pass",
+  "generations": [
+    {
+      "prompt_tokens": 39,
+      "completion_tokens": 2,
+      "finish_reason": "stop",
+      "json_same_as_reference": true,
+      "sse_same_as_reference": true,
+      "sse_ttft_ms": 58.01449999853503,
+      "sse_itl_p50_ms": 34.56620000360999,
+      "sse_itl_p95_ms": 34.56620000360999
+    },
+    {
+      "prompt_tokens": 47,
+      "completion_tokens": 66,
+      "finish_reason": "stop",
+      "json_same_as_reference": true,
+      "sse_same_as_reference": true,
+      "sse_ttft_ms": 48.80550000234507,
+      "sse_itl_p50_ms": 27.823199998238124,
+      "sse_itl_p95_ms": 31.210360006662086
+    },
+    {
+      "prompt_tokens": 3635,
+      "completion_tokens": 32,
+      "finish_reason": "length",
+      "json_same_as_reference": true,
+      "sse_same_as_reference": true,
+      "sse_ttft_ms": 1148.2552000088617,
+      "sse_itl_p50_ms": 28.539100007037632,
+      "sse_itl_p95_ms": 29.73550000024261
+    }
+  ],
+  "disconnects": {
+    "sse": {
+      "cycles": 10,
+      "release_ms_median": 20.082600000023376,
+      "release_ms_max": 20.572299996274523,
+      "produced_max": 2,
+      "requested": 1500
+    },
+    "json": {
+      "cycles": 10,
+      "release_ms_median": 32.86035000201082,
+      "release_ms_max": 39.05619999568444,
+      "produced_max": 2,
+      "requested": 1500
+    }
+  }
+}

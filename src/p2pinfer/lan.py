@@ -9,6 +9,7 @@ import socket
 import struct
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -21,6 +22,7 @@ from p2pinfer.protocol import MessageType, PrivacyProfile
 from p2pinfer.worker import Link, LOOPBACK
 
 DAY = 86400
+NEGOTIATION_S = 5.0  # borne de la connexion, puis de toute la négociation Noise
 _MAX_CLEAR = 65535 - 16
 _CERT = struct.Struct("!32s32s32sBQQ")  # réseau, identité, transport, rôle, début, fin
 _LIST = struct.Struct("!32sQQQ")  # réseau, génération, début, fin
@@ -120,10 +122,13 @@ class Route:
         return remote, other
 
 
-def _exact(sock, n):
+def _exact(sock, n, deadline=None):
+    """``deadline`` : échéance absolue, qu'un envoi octet par octet ne prolonge pas."""
     buf = bytearray(n)
     view = memoryview(buf)
     while view:
+        if deadline is not None:
+            sock.settimeout(max(0.001, deadline - time.monotonic()))
         count = sock.recv_into(view)
         if not count:
             raise ProtocolError(ErrorCode.E_PEER_LOST, "lien agent fermé")
@@ -158,10 +163,13 @@ class _Channel:
         else:
             noise.set_as_responder()
         noise.start_handshake()
+        previous = sock.gettimeout()
+        deadline = time.monotonic() + min(NEGOTIATION_S, NEGOTIATION_S if previous is None else previous)
+        sock.settimeout(max(0.001, deadline - time.monotonic()))
         try:
             if initiator:
                 sock.sendall(noise.write_message())
-            if noise.read_message(_exact(sock, 48)):
+            if noise.read_message(_exact(sock, 48, deadline)):
                 _deny("données précoces interdites")
             if not initiator:
                 sock.sendall(noise.write_message())
@@ -170,11 +178,12 @@ class _Channel:
             proof = route.identity.sign(mine + transcript)
             if initiator:
                 sock.sendall(noise.encrypt(proof))
-            Ed25519PublicKey.from_public_bytes(remote).verify(noise.decrypt(_exact(sock, 80)), theirs + transcript)
+            Ed25519PublicKey.from_public_bytes(remote).verify(noise.decrypt(_exact(sock, 80, deadline)), theirs + transcript)
             if not initiator:
                 sock.sendall(noise.encrypt(proof))
         except (InvalidSignature, InvalidTag, NoiseInvalidMessage, ValueError):
             _deny("authentification mutuelle refusée")
+        sock.settimeout(previous)
 
     def check(self):
         self.route.check(self.initiator)
@@ -216,8 +225,9 @@ def connect_agent(route, host, port, timeout, profile):
         _deny("profil de route inattendu")
     route.check(True)
     try:
-        sock = socket.create_connection((host, port), timeout=timeout)
+        sock = socket.create_connection((host, port), timeout=min(timeout, NEGOTIATION_S))
         try:
+            sock.settimeout(timeout)
             return Link(_Channel(sock, route, True))
         except BaseException:
             sock.close()
@@ -248,13 +258,89 @@ def forward_agent(sock, route, host, port, timeout=30.0):
         _relay(Link(sock), remote, route, timeout)
 
 
+class AgentServer:
+    """Écoute persistante et bornée : chaque connexion acceptée est confiée à ``relay(sock)``.
+
+    ``outcomes`` compte les fins de relais par code d'erreur, sans adresse ni contenu.
+    Une fermeture ordinaire du lien est comptée ``E_PEER_LOST``.
+    ``allowed`` : adresses IP admises, filtrées avant de prendre une place. Sans ce filtre, un
+    hôte non authentifié peut encore occuper une place pendant ``NEGOTIATION_S``.
+    """
+
+    def __init__(self, listener, relay, max_links=4, allowed=None):
+        self.allowed = None if allowed is None else frozenset(allowed)
+        self.listener, self.relay, self.max_links = listener, relay, max_links
+        self.address = listener.getsockname()[:2]
+        self.outcomes = Counter()
+        self._lock = threading.Lock()
+        self._links = {}
+        self._closed = False
+        listener.settimeout(None)
+        self._thread = threading.Thread(target=self._accept, daemon=True)
+        self._thread.start()
+
+    def _accept(self):
+        while True:
+            try:
+                sock, peer = self.listener.accept()
+            except OSError:
+                if self._closed:
+                    return
+                time.sleep(0.05)  # connexion abandonnée avant accept ou manque de descripteurs
+                continue
+            with self._lock:
+                if self.allowed is not None and peer[0] not in self.allowed:
+                    self.outcomes["E_UNTRUSTED"] += 1
+                    sock.close()
+                    continue
+                if self._closed or len(self._links) >= self.max_links:
+                    self.outcomes["E_NO_CAPACITY"] += 1
+                    sock.close()
+                    continue
+                thread = threading.Thread(target=self._run, args=(sock,), daemon=True)
+                self._links[sock] = thread
+                thread.start()
+
+    def _run(self, sock):
+        outcome = "E_INTERNAL"
+        try:
+            self.relay(sock)
+            outcome = "OK"
+        except P2PError as exc:
+            outcome = exc.code.value
+        except OSError:
+            outcome = "E_PEER_LOST"
+        finally:
+            sock.close()
+            with self._lock:
+                self.outcomes[outcome] += 1
+                del self._links[sock]
+
+    def close(self, timeout=3 * NEGOTIATION_S):
+        """Délai commun à tous les fils ; un relais encore en négociation se termine de lui-même."""
+        deadline = time.monotonic() + timeout
+        with self._lock:
+            self._closed = True
+            links = list(self._links.items())
+        for sock in (self.listener, *(s for s, _ in links)):
+            try:
+                sock.shutdown(socket.SHUT_RDWR)  # réveille accept et recv sous Linux
+            except OSError:
+                pass
+            sock.close()
+        for thread in (self._thread, *(t for _, t in links)):
+            thread.join(max(0.0, deadline - time.monotonic()))
+
+
 def _relay(up, down, route, timeout):
+    failures = []
+
     def reply():
         try:
             while True:
                 up.send(down.recv())
-        except P2PError:
-            pass
+        except P2PError as exc:
+            failures.append(exc)
         finally:
             up.close()
 
@@ -275,3 +361,6 @@ def _relay(up, down, route, timeout):
         down.close()
         if thread.ident is not None:
             thread.join(timeout)
+        # Un défaut d'intégrité du sens retour ne doit pas passer pour une fermeture ordinaire.
+        if failures and failures[0].code is not ErrorCode.E_PEER_LOST:
+            raise failures[0]

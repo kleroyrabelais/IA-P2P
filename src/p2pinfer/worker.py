@@ -678,6 +678,12 @@ class StageWorker:
                 self._conns.pop(cid, None)
                 self._conns_idle.notify_all()
 
+    def kv_state(self) -> dict[str, int]:
+        """Sessions et octets KV encore réservés (compteurs seulement, aucun contenu)."""
+        sessions, reserved = _engine_kv_state(self.engine)
+        return {"sessions": sessions, "kv_reserved_bytes": reserved,
+                "leases": 0 if self.plan_budget is None else len(self.plan_budget.active_leases())}
+
     # -- arrêt local (§5.3) ------------------------------------------------------------------
 
     def drain(self, timeout_s: float = 10.0,
@@ -1301,6 +1307,18 @@ class WorkerProcess:
             if s is not None:
                 s.close()
 
+    def kv_state(self, timeout_s: float = 30.0) -> dict[str, Any]:
+        """Interroge le worker vivant sans rien libérer. Pas d'appel simultané à ``local_stop``."""
+        try:
+            self.proc.stdin.write(b"status\n")
+            self.proc.stdin.flush()
+            msg = json.loads(_read_line(self.proc, timeout_s) or b"{}")
+        except (OSError, ValueError):
+            msg = {}
+        if msg.get("event") != "status":
+            raise ProtocolError(ErrorCode.E_PEER_LOST, "état du worker indisponible")
+        return {k: msg[k] for k in ("sessions", "kv_reserved_bytes", "leases")}
+
     def local_stop(self, timeout_s: float = 30.0,
                    clock: Callable[[], int] = time.perf_counter_ns) -> dict[str, Any]:
         """Arrêt local en quatre étapes (§5.3) : drainage par le worker (1-3), puis destruction
@@ -1410,11 +1428,12 @@ def launch_worker(seed: int, start: int, end: int, *, n_layers: Optional[int] = 
 
 
 def _watch_stdin(on_drain: Optional[Callable[[], None]] = None,
-                 emit: Optional[Callable[[dict], None]] = None) -> None:
+                 emit: Optional[Callable[[dict], None]] = None,
+                 on_status: Optional[Callable[[], None]] = None) -> None:
     """Le parent ferme stdin (ou meurt) : le worker s'arrête, pas de processus orphelin.
 
     Ligne ``drain`` : étapes 1 à 3 de l'arrêt local (§5.3) puis attente de la destruction par
-    le parent. Toute autre ligne est refusée explicitement (``E_MALFORMED``).
+    le parent. Ligne ``status`` : compteurs KV, sans effet. Toute autre ligne est refusée explicitement (``E_MALFORMED``).
     """
     try:
         while True:
@@ -1426,6 +1445,8 @@ def _watch_stdin(on_drain: Optional[Callable[[], None]] = None,
                 continue
             if cmd == b"drain" and on_drain is not None:
                 on_drain()
+            elif cmd == b"status" and on_status is not None:
+                on_status()
             elif emit is not None:
                 emit({"event": "error", "code": ErrorCode.E_MALFORMED.value, "message": "commande inconnue"})
     finally:
@@ -1518,7 +1539,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 report = {"complete": False, "steps": [], "error": _drain_error(exc)}
             emit({"event": "drained", **report})
 
-        threading.Thread(target=_watch_stdin, args=(on_drain, emit), daemon=True).start()
+        def on_status() -> None:
+            try:
+                emit({"event": "status", **w.kv_state()})
+            except Exception as exc:  # état illisible : le parent reçoit un refus, pas un silence
+                emit({"event": "error", "code": _drain_error(exc), "message": "état KV illisible"})
+
+        threading.Thread(target=_watch_stdin, args=(on_drain, emit, on_status), daemon=True).start()
     emit({"event": "ready", "host": host, "port": port, "partition": [a.start, a.end],
           **({"vram": w.vram.report()} if w.vram is not None else {})})
     w.serve_forever()
