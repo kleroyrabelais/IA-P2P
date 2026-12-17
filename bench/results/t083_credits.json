@@ -1,0 +1,1232 @@
+{
+ "task": "T-083",
+ "cdc": "v9 §13, §12.5, §11.2",
+ "scope": "simulation only, no real receipt or credit",
+ "seeds": 30,
+ "population": {
+  "honest": 40,
+  "suspects": 4,
+  "days": 60,
+  "daily_work": 4000,
+  "audit_false_alarm": 1e-05
+ },
+ "limits_proposed": {
+  "unearned_p95": 0.1,
+  "honest_unpaid_p95": 0.05,
+  "newcomer_unpaid_p95": 0.2,
+  "audit_cost_p95": 0.2,
+  "jain_min": 0.95,
+  "zero_credit_wait_growth_max": 1.5,
+  "flood_served_min": 0.95,
+  "replication_max": 1.2
+ },
+ "policies": {
+  "naive": {
+   "policy": {
+    "pair_cap": null,
+    "probation_days": 0,
+    "probation_cap": null,
+    "audit_new": 0.0,
+    "audit_floor": 0.0,
+    "contest_days": 0,
+    "half_life_days": null,
+    "strikes": 2
+   },
+   "attacks": {
+    "none": {
+     "unearned_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "newcomer_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 1.0,
+      "p95": 1.0,
+      "min": 1.0,
+      "max": 1.0
+     }
+    },
+    "ring": {
+     "unearned_share": {
+      "median": 5.617076419562796,
+      "p95": 6.389718417173729,
+      "min": 4.9539915443919424,
+      "max": 6.983755989248569
+     },
+     "honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 1.0,
+      "p95": 1.0,
+      "min": 1.0,
+      "max": 1.0
+     }
+    },
+    "ring_under_cap": {
+     "unearned_share": {
+      "median": 5.617076419562796,
+      "p95": 6.389718417173729,
+      "min": 4.9539915443919424,
+      "max": 6.983755989248569
+     },
+     "honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 1.0,
+      "p95": 1.0,
+      "min": 1.0,
+      "max": 1.0
+     }
+    },
+    "sybil": {
+     "unearned_share": {
+      "median": 5.617076419562796,
+      "p95": 6.389718417173729,
+      "min": 4.9539915443919424,
+      "max": 6.983755989248569
+     },
+     "honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 240.0,
+      "p95": 240.0,
+      "min": 240.0,
+      "max": 240.0
+     },
+     "idle_balance_kept": {
+      "median": 1.0,
+      "p95": 1.0,
+      "min": 1.0,
+      "max": 1.0
+     }
+    },
+    "falsify_100": {
+     "unearned_share": {
+      "median": 1.0280670326434087,
+      "p95": 1.0500937476995986,
+      "min": 1.001515610791149,
+      "max": 1.06045653907496
+     },
+     "honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 1.0,
+      "p95": 1.0,
+      "min": 1.0,
+      "max": 1.0
+     }
+    },
+    "falsify_10": {
+     "unearned_share": {
+      "median": 0.10246696732943915,
+      "p95": 0.10650684660416126,
+      "min": 0.09736677768526228,
+      "max": 0.10825358851674641
+     },
+     "honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 1.0,
+      "p95": 1.0,
+      "min": 1.0,
+      "max": 1.0
+     }
+    }
+   },
+   "checks": {
+    "ring_unprofitable": false,
+    "ring_under_cap_unprofitable": false,
+    "sybil_unprofitable": false,
+    "falsify_100_unprofitable": false,
+    "falsify_10_unprofitable": false,
+    "honest_paid": true,
+    "newcomer_paid": true,
+    "honest_never_excluded": true,
+    "audit_affordable": true
+   },
+   "passed": false
+  },
+  "candidate": {
+   "policy": {
+    "pair_cap": 12,
+    "probation_days": 14,
+    "probation_cap": 100,
+    "audit_new": 0.15,
+    "audit_floor": 0.05,
+    "contest_days": 3,
+    "half_life_days": 28,
+    "strikes": 2
+   },
+   "attacks": {
+    "none": {
+     "unearned_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_unpaid_share": {
+      "median": 0.013108122099798725,
+      "p95": 0.03254930915342709,
+      "min": 0.0020899645117623544,
+      "max": 0.038769038972301995
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.07977712179314617,
+      "p95": 0.1923429923067319,
+      "min": 0.015061688831917941,
+      "max": 0.23627261618510775
+     },
+     "newcomer_unpaid_share": {
+      "median": 0.0006919569366329315,
+      "p95": 0.004064692648472153,
+      "min": 0.0,
+      "max": 0.005910165484633523
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.051958333333333336,
+      "p95": 0.052710625000000004,
+      "min": 0.05079583333333333,
+      "max": 0.05279166666666667
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 0.5424555394291881,
+      "p95": 0.5426874251182436,
+      "min": 0.5423032185590041,
+      "max": 0.5427456383627022
+     }
+    },
+    "ring": {
+     "unearned_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_unpaid_share": {
+      "median": 0.01763958333333332,
+      "p95": 0.03875124999999996,
+      "min": 0.003470833333333312,
+      "max": 0.04494166666666666
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.10026141950848311,
+      "p95": 0.22005491941023042,
+      "min": 0.021720446909914815,
+      "max": 0.26649550706033376
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.05082606036563192,
+      "p95": 0.05143951039703792,
+      "min": 0.04996859400310754,
+      "max": 0.05169179146418063
+     },
+     "detected_day": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 0.5424942842013554,
+      "p95": 0.5426153052549796,
+      "min": 0.5421596650305174,
+      "max": 0.5427049915068175
+     }
+    },
+    "ring_under_cap": {
+     "unearned_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0016435011269722013
+     },
+     "honest_unpaid_share": {
+      "median": 0.017247916666666696,
+      "p95": 0.039073750000000004,
+      "min": 0.003579166666666689,
+      "max": 0.04609166666666664
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.09824162915181411,
+      "p95": 0.22598780012157144,
+      "min": 0.02237813884785822,
+      "max": 0.2690975387420237
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.050176144313411955,
+      "p95": 0.050672096741954824,
+      "min": 0.04929542274635219,
+      "max": 0.050736224931707645
+     },
+     "detected_day": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 0.5425253181869152,
+      "p95": 0.5427640704414807,
+      "min": 0.5422840525382341,
+      "max": 0.542801305225218
+     }
+    },
+    "sybil": {
+     "unearned_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_unpaid_share": {
+      "median": 0.017581249999999993,
+      "p95": 0.03919374999999999,
+      "min": 0.003466666666666618,
+      "max": 0.04566666666666663
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.09757950362933415,
+      "p95": 0.22273252058916568,
+      "min": 0.02363564978405963,
+      "max": 0.2663665971383613
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.0535372425997426,
+      "p95": 0.05411820302445303,
+      "min": 0.0524734555984556,
+      "max": 0.054206885456885456
+     },
+     "detected_day": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 235.0,
+      "p95": 238.55,
+      "min": 229.0,
+      "max": 239.0
+     },
+     "idle_balance_kept": {
+      "median": 0.5424961482891987,
+      "p95": 0.5426375920539305,
+      "min": 0.5422486313333722,
+      "max": 0.5426557927040525
+     }
+    },
+    "falsify_100": {
+     "unearned_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_unpaid_share": {
+      "median": 0.017883820282046548,
+      "p95": 0.03966087825213012,
+      "min": 0.0031547715920329233,
+      "max": 0.04538570969666378
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.09230300111906076,
+      "p95": 0.22126699180230858,
+      "min": 0.020393700787401547,
+      "max": 0.27468123861566485
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.05020208333333333,
+      "p95": 0.050812916666666666,
+      "min": 0.0495,
+      "max": 0.050929166666666664
+     },
+     "detected_day": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 0.5429202039217738,
+      "p95": 0.5430836247520837,
+      "min": 0.5426848371190128,
+      "max": 0.5431270522427776
+     }
+    },
+    "falsify_10": {
+     "unearned_share": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "honest_unpaid_share": {
+      "median": 0.01743386430203464,
+      "p95": 0.03883737926983068,
+      "min": 0.0035054880316204295,
+      "max": 0.04423300710775491
+     },
+     "worst_honest_unpaid_share": {
+      "median": 0.09745778241995351,
+      "p95": 0.21711122048439827,
+      "min": 0.023567298543511694,
+      "max": 0.26284331340984934
+     },
+     "honest_excluded": {
+      "median": 0.0,
+      "p95": 0.0,
+      "min": 0.0,
+      "max": 0.0
+     },
+     "audit_cost": {
+      "median": 0.0504125,
+      "p95": 0.05085833333333333,
+      "min": 0.049258333333333335,
+      "max": 0.05106666666666667
+     },
+     "detected_day": {
+      "median": 0.0,
+      "p95": 1.0,
+      "min": 0.0,
+      "max": 1.0
+     },
+     "identities_used": {
+      "median": 4.0,
+      "p95": 4.0,
+      "min": 4.0,
+      "max": 4.0
+     },
+     "idle_balance_kept": {
+      "median": 0.5433747045253239,
+      "p95": 0.5436273699103665,
+      "min": 0.5429000200518578,
+      "max": 0.5437561865572677
+     }
+    }
+   },
+   "checks": {
+    "ring_unprofitable": true,
+    "ring_under_cap_unprofitable": true,
+    "sybil_unprofitable": true,
+    "falsify_100_unprofitable": true,
+    "falsify_10_unprofitable": true,
+    "honest_paid": true,
+    "newcomer_paid": true,
+    "honest_never_excluded": true,
+    "audit_affordable": true
+   },
+   "passed": true
+  }
+ },
+ "grid": [
+  {
+   "pair_cap": 6,
+   "audit_floor": 0.01,
+   "contest_days": 0,
+   "passed": false,
+   "failed_checks": [
+    "honest_paid"
+   ],
+   "worst_unearned_p95": 0.043017282864570544,
+   "honest_unpaid_p95": 0.13232589124258703
+  },
+  {
+   "pair_cap": 6,
+   "audit_floor": 0.01,
+   "contest_days": 3,
+   "passed": false,
+   "failed_checks": [
+    "honest_paid"
+   ],
+   "worst_unearned_p95": 0.0008861800119411983,
+   "honest_unpaid_p95": 0.13232589124258703
+  },
+  {
+   "pair_cap": 6,
+   "audit_floor": 0.05,
+   "contest_days": 0,
+   "passed": false,
+   "failed_checks": [
+    "honest_paid"
+   ],
+   "worst_unearned_p95": 0.045793551298766416,
+   "honest_unpaid_p95": 0.13243935847405466
+  },
+  {
+   "pair_cap": 6,
+   "audit_floor": 0.05,
+   "contest_days": 3,
+   "passed": false,
+   "failed_checks": [
+    "honest_paid"
+   ],
+   "worst_unearned_p95": 0.0012436230984041187,
+   "honest_unpaid_p95": 0.13243935847405466
+  },
+  {
+   "pair_cap": 6,
+   "audit_floor": 0.1,
+   "contest_days": 0,
+   "passed": false,
+   "failed_checks": [
+    "honest_paid"
+   ],
+   "worst_unearned_p95": 0.05061797825389612,
+   "honest_unpaid_p95": 0.13346882386823208
+  },
+  {
+   "pair_cap": 6,
+   "audit_floor": 0.1,
+   "contest_days": 3,
+   "passed": false,
+   "failed_checks": [
+    "honest_paid"
+   ],
+   "worst_unearned_p95": 0.00104604304763192,
+   "honest_unpaid_p95": 0.13346882386823208
+  },
+  {
+   "pair_cap": 12,
+   "audit_floor": 0.01,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.017075042251705023,
+   "honest_unpaid_p95": 0.028629601808953162
+  },
+  {
+   "pair_cap": 12,
+   "audit_floor": 0.01,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.028629601808953162
+  },
+  {
+   "pair_cap": 12,
+   "audit_floor": 0.05,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.014370253885069332,
+   "honest_unpaid_p95": 0.028732776575815154
+  },
+  {
+   "pair_cap": 12,
+   "audit_floor": 0.05,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.028732776575815154
+  },
+  {
+   "pair_cap": 12,
+   "audit_floor": 0.1,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.014523636800422877,
+   "honest_unpaid_p95": 0.02939398431775158
+  },
+  {
+   "pair_cap": 12,
+   "audit_floor": 0.1,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.02939398431775158
+  },
+  {
+   "pair_cap": 24,
+   "audit_floor": 0.01,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.0020177046560330564
+  },
+  {
+   "pair_cap": 24,
+   "audit_floor": 0.01,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.0020177046560330564
+  },
+  {
+   "pair_cap": 24,
+   "audit_floor": 0.05,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.002038291584887012
+  },
+  {
+   "pair_cap": 24,
+   "audit_floor": 0.05,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.002038291584887012
+  },
+  {
+   "pair_cap": 24,
+   "audit_floor": 0.1,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.001871106851940581,
+   "honest_unpaid_p95": 0.0022238326974509583
+  },
+  {
+   "pair_cap": 24,
+   "audit_floor": 0.1,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.0022238326974509583
+  },
+  {
+   "pair_cap": null,
+   "audit_floor": 0.01,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.0
+  },
+  {
+   "pair_cap": null,
+   "audit_floor": 0.01,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.0
+  },
+  {
+   "pair_cap": null,
+   "audit_floor": 0.05,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.0
+  },
+  {
+   "pair_cap": null,
+   "audit_floor": 0.05,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 0.0
+  },
+  {
+   "pair_cap": null,
+   "audit_floor": 0.1,
+   "contest_days": 0,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 4.5557604378410055e-06
+  },
+  {
+   "pair_cap": null,
+   "audit_floor": 0.1,
+   "contest_days": 3,
+   "passed": true,
+   "failed_checks": [],
+   "worst_unearned_p95": 0.0,
+   "honest_unpaid_p95": 4.5557604378410055e-06
+  }
+ ],
+ "audits_evaded": [
+  {
+   "pair_cap": 6,
+   "ring_unearned_p95": 0.24344751512108,
+   "passed": false
+  },
+  {
+   "pair_cap": 12,
+   "ring_unearned_p95": 0.4631609030197572,
+   "passed": false
+  },
+  {
+   "pair_cap": 24,
+   "ring_unearned_p95": 0.9234434763514558,
+   "passed": false
+  },
+  {
+   "pair_cap": null,
+   "ring_unearned_p95": 5.133391683597006,
+   "passed": false
+  }
+ ],
+ "fairness": {
+  "0.0": {
+   "jain_weighted": {
+    "median": 0.9999995985679442,
+    "p95": 0.9999998464559807,
+    "min": 0.9999988428464285,
+    "max": 0.9999999128983269
+   },
+   "top_user_share": {
+    "median": 0.14283294491613432,
+    "p95": 0.14302843307962074,
+    "min": 0.14269550968616876,
+    "max": 0.14303319983068427
+   },
+   "share_deviation_max": {
+    "median": 0.0011115325896922101,
+    "p95": 0.0014625345568894054,
+    "min": 0.0004661728242005836,
+    "max": 0.0017254894016980327
+   },
+   "top_weight_share": {
+    "median": 0.14285714285714285,
+    "p95": 0.14285714285714285,
+    "min": 0.14285714285714285,
+    "max": 0.14285714285714285
+   },
+   "occasional_wait_max": {
+    "median": 14.442271346092866,
+    "p95": 16.13346225925593,
+    "min": 11.226899721958944,
+    "max": 16.512184609332053
+   },
+   "wait_bound": {
+    "median": 28.0,
+    "p95": 28.0,
+    "min": 28.0,
+    "max": 28.0
+   },
+   "calm_others_served": {
+    "median": 0.9999999999999989,
+    "p95": 1.0000000000000013,
+    "min": 0.9979215508537489,
+    "max": 1.000000000000002
+   },
+   "calm_others_wait_p95": {
+    "median": 4.0754978311766505,
+    "p95": 5.038976134819017,
+    "min": 3.307983267527106,
+    "max": 5.2385413114142
+   },
+   "flood_others_served": {
+    "median": 0.9997749220268332,
+    "p95": 1.0000000000000013,
+    "min": 0.997159641845764,
+    "max": 1.000000000000002
+   },
+   "flood_others_wait_p95": {
+    "median": 6.7654617095397125,
+    "p95": 7.807782575966529,
+    "min": 5.569213838206908,
+    "max": 8.795999339449724
+   },
+   "zero_credit_wait_growth": 1.0,
+   "passed": true
+  },
+  "0.5": {
+   "jain_weighted": {
+    "median": 0.9999995013368677,
+    "p95": 0.9999998726974866,
+    "min": 0.9999991166601285,
+    "max": 0.9999999264258163
+   },
+   "top_user_share": {
+    "median": 0.16786933410808774,
+    "p95": 0.1799511798874029,
+    "min": 0.1563337357905705,
+    "max": 0.18822487063142748
+   },
+   "share_deviation_max": {
+    "median": 0.001262428623656553,
+    "p95": 0.001902599306883157,
+    "min": 0.00041000769864507625,
+    "max": 0.002062423473039754
+   },
+   "top_weight_share": {
+    "median": 0.16797651551260417,
+    "p95": 0.18009702357370594,
+    "min": 0.1565010260471587,
+    "max": 0.18819667919103156
+   },
+   "occasional_wait_max": {
+    "median": 17.593410816894703,
+    "p95": 20.28526753844618,
+    "min": 13.99378276630901,
+    "max": 20.887275704291824
+   },
+   "wait_bound": {
+    "median": 31.859643263680454,
+    "p95": 32.886763617299,
+    "min": 29.9407701182379,
+    "max": 33.16920339612345
+   },
+   "calm_others_served": {
+    "median": 0.9999999999999989,
+    "p95": 1.0000000000000013,
+    "min": 0.9979217809964761,
+    "max": 1.000000000000002
+   },
+   "calm_others_wait_p95": {
+    "median": 4.09630647038419,
+    "p95": 5.130824233714833,
+    "min": 3.306994165742162,
+    "max": 5.253549900748532
+   },
+   "flood_others_served": {
+    "median": 0.9997749220268332,
+    "p95": 1.0000000000000013,
+    "min": 0.997159641845764,
+    "max": 1.000000000000002
+   },
+   "flood_others_wait_p95": {
+    "median": 7.765050036083056,
+    "p95": 9.505544487876815,
+    "min": 6.2893633611499125,
+    "max": 10.507370245065609
+   },
+   "zero_credit_wait_growth": 1.2649613723726865,
+   "passed": true
+  },
+  "1.0": {
+   "jain_weighted": {
+    "median": 0.9999995740206933,
+    "p95": 0.9999998559094736,
+    "min": 0.999998819661073,
+    "max": 0.9999998949007461
+   },
+   "top_user_share": {
+    "median": 0.18408271691305134,
+    "p95": 0.2070568092728576,
+    "min": 0.16433106697727864,
+    "max": 0.2237823804057396
+   },
+   "share_deviation_max": {
+    "median": 0.001177535544460706,
+    "p95": 0.002029566831130479,
+    "min": 0.000499609248349131,
+    "max": 0.002282488180151754
+   },
+   "top_weight_share": {
+    "median": 0.18416821917254458,
+    "p95": 0.20712127739487962,
+    "min": 0.16434929509330973,
+    "max": 0.22369437683229157
+   },
+   "occasional_wait_max": {
+    "median": 21.100418117792742,
+    "p95": 24.73695072429849,
+    "min": 15.455983417336029,
+    "max": 24.902588349959842
+   },
+   "wait_bound": {
+    "median": 35.71928652736091,
+    "p95": 37.773527234598,
+    "min": 31.881540236475793,
+    "max": 38.3384067922469
+   },
+   "calm_others_served": {
+    "median": 0.9999999999999989,
+    "p95": 1.0000000000000013,
+    "min": 0.9979217809964761,
+    "max": 1.000000000000002
+   },
+   "calm_others_wait_p95": {
+    "median": 3.9955147330870173,
+    "p95": 5.100235511662485,
+    "min": 3.261713752738478,
+    "max": 5.2385413114142
+   },
+   "flood_others_served": {
+    "median": 0.9995703810330063,
+    "p95": 1.0000000000000009,
+    "min": 0.9974145625146437,
+    "max": 1.0000000000000016
+   },
+   "flood_others_wait_p95": {
+    "median": 8.913214045040277,
+    "p95": 11.2360809363397,
+    "min": 6.816975983845759,
+    "max": 12.183198019149387
+   },
+   "zero_credit_wait_growth": 1.5081340803254983,
+   "passed": false
+  },
+  "4.0": {
+   "jain_weighted": {
+    "median": 0.999998893897192,
+    "p95": 0.9999996775674931,
+    "min": 0.9999956010205804,
+    "max": 0.9999998522984885
+   },
+   "top_user_share": {
+    "median": 0.2228094047442477,
+    "p95": 0.28396308936572173,
+    "min": 0.18077760741246857,
+    "max": 0.3383067238713779
+   },
+   "share_deviation_max": {
+    "median": 0.0020459834867797566,
+    "p95": 0.0035696052466904207,
+    "min": 0.0005459906800472369,
+    "max": 0.004515556634916873
+   },
+   "top_weight_share": {
+    "median": 0.22283105359709676,
+    "p95": 0.2839664828714851,
+    "min": 0.18065663464963666,
+    "max": 0.33868270305515363
+   },
+   "occasional_wait_max": {
+    "median": 42.66786920888859,
+    "p95": 48.69608028584643,
+    "min": 27.105016490943854,
+    "max": 53.08747916894049
+   },
+   "wait_bound": {
+    "median": 58.87714610944363,
+    "p95": 67.094108938392,
+    "min": 43.52616094590317,
+    "max": 69.35362716898763
+   },
+   "calm_others_served": {
+    "median": 0.9999999999999989,
+    "p95": 1.0000000000000013,
+    "min": 0.9979217809964761,
+    "max": 1.000000000000002
+   },
+   "calm_others_wait_p95": {
+    "median": 4.0803987264754396,
+    "p95": 4.960189436380268,
+    "min": 3.3773333463849657,
+    "max": 5.2405871850213535
+   },
+   "flood_others_served": {
+    "median": 0.9993258071258411,
+    "p95": 1.0,
+    "min": 0.9965217925977564,
+    "max": 1.0000000000000016
+   },
+   "flood_others_wait_p95": {
+    "median": 18.5518755142123,
+    "p95": 37.451415353013644,
+    "min": 8.953438999772516,
+    "max": 43.801520072493275
+   },
+   "zero_credit_wait_growth": 3.215048791238531,
+   "passed": false
+  }
+ },
+ "replication": [
+  {
+   "mirror_share": 0.0,
+   "hedge_budget": 0.0,
+   "compute_per_paid_work": 1.0,
+   "within_limit": true
+  },
+  {
+   "mirror_share": 0.0,
+   "hedge_budget": 0.05,
+   "compute_per_paid_work": 1.05,
+   "within_limit": true
+  },
+  {
+   "mirror_share": 0.0,
+   "hedge_budget": 0.1,
+   "compute_per_paid_work": 1.1,
+   "within_limit": true
+  },
+  {
+   "mirror_share": 0.1,
+   "hedge_budget": 0.0,
+   "compute_per_paid_work": 1.1,
+   "within_limit": true
+  },
+  {
+   "mirror_share": 0.1,
+   "hedge_budget": 0.05,
+   "compute_per_paid_work": 1.15,
+   "within_limit": true
+  },
+  {
+   "mirror_share": 0.1,
+   "hedge_budget": 0.1,
+   "compute_per_paid_work": 1.2,
+   "within_limit": true
+  },
+  {
+   "mirror_share": 0.25,
+   "hedge_budget": 0.0,
+   "compute_per_paid_work": 1.25,
+   "within_limit": false
+  },
+  {
+   "mirror_share": 0.25,
+   "hedge_budget": 0.05,
+   "compute_per_paid_work": 1.3,
+   "within_limit": false
+  },
+  {
+   "mirror_share": 0.25,
+   "hedge_budget": 0.1,
+   "compute_per_paid_work": 1.35,
+   "within_limit": false
+  },
+  {
+   "mirror_share": 1.0,
+   "hedge_budget": 0.0,
+   "compute_per_paid_work": 2.0,
+   "within_limit": false
+  },
+  {
+   "mirror_share": 1.0,
+   "hedge_budget": 0.05,
+   "compute_per_paid_work": 2.05,
+   "within_limit": false
+  },
+  {
+   "mirror_share": 1.0,
+   "hedge_budget": 0.1,
+   "compute_per_paid_work": 2.1,
+   "within_limit": false
+  }
+ ],
+ "paid_share_for_duplicated_operation": 1.0
+}
