@@ -88,3 +88,9 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-054 | M | WP4 | Rejouer la recette T-046 sur Ubuntu LTS natif avec GPU (CPU, RAM, VRAM, arrêt local) | §5.5, §16.5, ADR-0005 | À FAIRE — hôte Ubuntu natif requis ; WSL2 ne vaut pas recette |
 | T-055 | M | WP4 | Porter les quotas de `p2pinfer.host_quota` (Job Objects, cgroup v2, arrêt en 4 étapes) dans l’agent Rust | §5.5, §5.3 | À FAIRE — T-046 est close. Aucun des deux bancs Windows ne peut compiler l’agent : `cargo` est absent du banc RTX 5090. Sur le second banc (Ryzen 3 5400U), cargo 1.100 est installé, mais Smart App Control bloque les exécutables qu’il compile (os error 4551), dont les build scripts et les tests. L’utilisateur garde Smart App Control. Reprise sur un hôte sans Smart App Control. À inclure : des masques d’affinité disjoints entre les workers d’un même hôte (ADR-0016, limite 1) |
 | T-056 | M | WP4 | Rejouer la recette T-046 sur Ubuntu LTS natif avec GPU (CPU, RAM, VRAM, arrêt local) | §5.5, §16.5, ADR-0005 | À FAIRE — hôte Ubuntu natif requis ; WSL2 ne vaut pas recette |
+
+## Partie 6 — Plan d’exécution et suites du CDC v8
+
+| ID | Niv. | WP | Tâche | Réf. CDC | Statut |
+| --- | --- | --- | --- | --- | --- |
+| T-057 | M | WP0 | Actualiser les phases, les dépendances, les preuves et les suites après la phase 6 | §16–17 | EN COURS (Codex) |
