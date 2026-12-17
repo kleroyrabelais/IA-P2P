@@ -11,6 +11,7 @@ import os
 import secrets
 import select
 import socket
+import sys
 import time
 import uuid
 from contextlib import ExitStack, closing
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import torch
 
+from .diagnostics import Metrics
 from .engine import Phase, TorchReferenceEngine
 from .errors import ErrorCode, P2PError
 from .lan import AgentServer, Route, forward_agent
@@ -173,11 +175,15 @@ class Handler(BaseHTTPRequestHandler):
         return False
 
     def error(self, status, code, message):
+        self.server.metrics.outcome("unauthorized" if status == 401 else code)
         self.send_json(status, {"error": {"code": code, "message": message,
                                          "type": "server_error" if status >= 500 else "invalid_request_error"}})
 
     def do_GET(self):
         if not self.authorized():
+            return
+        if self.path == "/p2pinfer/diagnostics":
+            self.send_json(200, self.server.diagnostics())
             return
         if self.path != "/v1/models":
             self.error(404, "E_UNSUPPORTED", "Route inconnue")
@@ -225,7 +231,7 @@ class Handler(BaseHTTPRequestHandler):
             sid = uuid.uuid4().hex
             base = {"id": "chatcmpl-" + sid, "model": self.server.chat.model_id, "created": int(time.time())}
             with closing(self.server.tokens(sid, prompt, count, params)) as tokens:
-                output = pieces(tokens, self.server.chat, count)
+                output = pieces(self.server.metrics.timed(tokens), self.server.chat, count)
                 if stream:
                     first, finish = next(output)  # admission et premier calcul avant de valider HTTP 200
                     self.send_response(200)
@@ -239,9 +245,11 @@ class Handler(BaseHTTPRequestHandler):
                             {"index": 0, "delta": delta, "finish_reason": reason}]})
 
                     chunk({"role": "assistant", "content": first})
+                    produced = 1
                     for piece, finish in output:
                         self.check_consumer()
                         chunk({"content": piece})
+                        produced += 1
                     chunk({}, finish)
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
@@ -250,14 +258,19 @@ class Handler(BaseHTTPRequestHandler):
                     for piece, finish in output:
                         self.check_consumer()
                         content.append(piece)
+                    produced = len(content)
                     self.send_json(200, {**base, "object": "chat.completion", "choices": [{
                         "index": 0, "message": {"role": "assistant", "content": "".join(content)},
                         "finish_reason": finish}], "usage": {"prompt_tokens": len(prompt),
                         "completion_tokens": len(content), "total_tokens": len(prompt) + len(content)}})
+            self.server.metrics.outcome("ok")
+            self.server.metrics.observe("prompt_tokens", len(prompt))
+            self.server.metrics.observe("completion_tokens", produced)
         except (ConnectionError, TimeoutError):
-            return
+            self.server.metrics.outcome("client_gone")
         except P2PError as exc:
             if streaming:
+                self.server.metrics.outcome(exc.code.value)
                 self.event({"error": {"code": exc.code.value, "message": "Génération interrompue"}})
             else:
                 status = 503 if exc.code in CHAIN_ERRORS else 400
@@ -284,6 +297,36 @@ class ChatServer(HTTPServer):
         finally:
             super().server_close()
 
+    def handle_error(self, request, client_address):
+        """Le défaut de la bibliothèque écrit l'adresse, la trace et le message, donc parfois du contenu."""
+        exc = sys.exc_info()[1]
+        if not isinstance(exc, (ConnectionError, TimeoutError)):
+            self.metrics.outcome("E_INTERNAL")
+            print(f"Erreur interne de l'API locale : {type(exc).__name__}", file=sys.stderr)
+
+    def diagnostics(self):
+        """Export du §15.4. Le serveur traite une requête à la fois : aucun KV n'est attendu ici."""
+        gauges = {"start_ms": self.start_ms}
+        deadline = time.monotonic() + 1.0
+        while True:
+            states = []
+            if self.pipeline is None:  # moteur dans ce processus, sans étage
+                states.append(self.engine.telemetry_report())
+            for worker in self.workers:
+                try:
+                    states.append(worker.kv_state())
+                except P2PError:
+                    pass  # étage arrêté : compté par l'écart entre étages attendus et joignables
+            if not any(s["sessions"] for s in states) or time.monotonic() > deadline:
+                break
+            time.sleep(0.02)  # la libération suit l'annulation de quelques millisecondes
+        if self.workers:
+            gauges.update(stages_expected=len(self.workers), stages_reachable=len(states))
+        if states:
+            gauges.update(kv_sessions=sum(s["sessions"] for s in states),
+                          kv_reserved_bytes=sum(s["kv_reserved_bytes"] for s in states))
+        return self.metrics.export(gauges)
+
     def tokens(self, sid, prompt, count, params):
         if self.pipeline is None:
             yield from engine_tokens(self.engine, sid, prompt, count, params)
@@ -300,6 +343,8 @@ class ChatServer(HTTPServer):
     def __init__(self, address):
         self.resources = ExitStack()
         self.pipeline = self.remote = None
+        self.metrics = Metrics()
+        self.start_ms = 0.0
         self.workers = []  # étages locaux, du premier au dernier
         super().__init__(address, Handler)
 
@@ -360,6 +405,7 @@ def create_server(key, port=8000, *, pipeline=False, m1=None, cut=None, remote=N
     """``m1`` : ``M1Source`` ; ``remote`` : ``RemoteStage``. Les deux imposent le pipeline."""
     if not key or not key.isascii() or any(not 33 <= ord(c) <= 126 for c in key):
         raise ValueError("P2PINFER_API_KEY doit contenir une clé ASCII non vide, sans espaces")
+    started = time.perf_counter()
     loaded = None if m1 is None else load_m1(m1)
     server = ChatServer((LOOPBACK, port))
     try:
@@ -371,6 +417,7 @@ def create_server(key, port=8000, *, pipeline=False, m1=None, cut=None, remote=N
         else:
             server.engine = TorchReferenceEngine()
             server.engine.load_partition(cfg, PartitionSpec(0, cfg.n_layers, True, True), init_state_dict(cfg, 42))
+        server.start_ms = 1000 * (time.perf_counter() - started)
     except BaseException:
         server.server_close()
         raise

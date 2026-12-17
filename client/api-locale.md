@@ -12,6 +12,8 @@ Pour la recette de phase 1 sur une machine, lancer `py -m p2pinfer.local_api --p
 {"model":"p2pinfer-dev/tiny-llama-byte-v1","messages":[{"role":"user","content":"Bonjour"}],"max_tokens":4,"stream":true}
 ```
 
+`GET /p2pinfer/diagnostics` renvoie des compteurs, des durées et des alertes, sans contenu. Voir [exploitation](../docs/exploitation.md).
+
 ## Servir le M1 signé
 
 Sur une machine avec une carte CUDA BF16 d’au moins 20 Gio de VRAM libre et les extras `e2` et `lan` installés :
