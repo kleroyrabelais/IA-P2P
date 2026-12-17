@@ -1,0 +1,384 @@
+{
+  "S": {
+    "profile": {
+      "model_id": "local/Qwen2.5-7B-Instruct",
+      "model_revision": "t053-local",
+      "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+      "context": 4096,
+      "concurrency": 1,
+      "margin": "1/10",
+      "kv_dtype": "bf16",
+      "offload": "none",
+      "weight_formats": [
+        {
+          "dtype": "bf16",
+          "method": "none"
+        }
+      ]
+    },
+    "single_hosts": [
+      {
+        "host_id": "a",
+        "total_vram_bytes": 8589934592,
+        "usable_bytes": 7516192768,
+        "quota_bytes": null,
+        "committed_bytes": 0,
+        "budget_bytes": 7516192768,
+        "weights_bytes": 15231233024,
+        "kv_bytes": 234881024,
+        "buffers_bytes": 1073741824,
+        "overhead_bytes": 0,
+        "margin_bytes": 1653985588,
+        "required_bytes": 18193841460,
+        "fits_budget": false,
+        "shortfall_bytes": 10677648692
+      },
+      {
+        "host_id": "b",
+        "total_vram_bytes": 8589934592,
+        "usable_bytes": 7516192768,
+        "quota_bytes": null,
+        "committed_bytes": 0,
+        "budget_bytes": 7516192768,
+        "weights_bytes": 15231233024,
+        "kv_bytes": 234881024,
+        "buffers_bytes": 1073741824,
+        "overhead_bytes": 0,
+        "margin_bytes": 1653985588,
+        "required_bytes": 18193841460,
+        "fits_budget": false,
+        "shortfall_bytes": 10677648692
+      }
+    ],
+    "single_impossible": true,
+    "tied_copy_if_split_bytes": 0,
+    "plan": {
+      "plan_schema_version": 1,
+      "model_id": "local/Qwen2.5-7B-Instruct",
+      "model_revision": "t053-local",
+      "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+      "context": 4096,
+      "concurrency": 1,
+      "margin": "1/10",
+      "hosts": [
+        {
+          "host_id": "a",
+          "budget_bytes": 7516192768
+        },
+        {
+          "host_id": "b",
+          "budget_bytes": 7516192768
+        }
+      ],
+      "feasible": false,
+      "slices": [],
+      "reasons": [
+        "aucune coupure contigu\u00eb de 28 groupe(s) ne respecte le budget de chacun des 2 h\u00f4te(s) dans l'ordre de la cha\u00eene"
+      ],
+      "m2": {
+        "valid": false,
+        "single_hosts": [],
+        "reasons": [
+          "aucune coupure contigu\u00eb de 28 groupe(s) ne respecte le budget de chacun des 2 h\u00f4te(s) dans l'ordre de la cha\u00eene"
+        ]
+      }
+    },
+    "stored_bytes": 15231302680,
+    "memory_candidate": false,
+    "execution": "not_evaluated"
+  },
+  "M": {
+    "profile": {
+      "model_id": "local/Qwen2.5-7B-Instruct",
+      "model_revision": "t053-local",
+      "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+      "context": 4096,
+      "concurrency": 1,
+      "margin": "1/10",
+      "kv_dtype": "bf16",
+      "offload": "none",
+      "weight_formats": [
+        {
+          "dtype": "bf16",
+          "method": "none"
+        }
+      ]
+    },
+    "single_hosts": [
+      {
+        "host_id": "a",
+        "total_vram_bytes": 12884901888,
+        "usable_bytes": 11596411699,
+        "quota_bytes": null,
+        "committed_bytes": 0,
+        "budget_bytes": 11596411699,
+        "weights_bytes": 15231233024,
+        "kv_bytes": 234881024,
+        "buffers_bytes": 1073741824,
+        "overhead_bytes": 0,
+        "margin_bytes": 1653985588,
+        "required_bytes": 18193841460,
+        "fits_budget": false,
+        "shortfall_bytes": 6597429761
+      },
+      {
+        "host_id": "b",
+        "total_vram_bytes": 12884901888,
+        "usable_bytes": 11596411699,
+        "quota_bytes": null,
+        "committed_bytes": 0,
+        "budget_bytes": 11596411699,
+        "weights_bytes": 15231233024,
+        "kv_bytes": 234881024,
+        "buffers_bytes": 1073741824,
+        "overhead_bytes": 0,
+        "margin_bytes": 1653985588,
+        "required_bytes": 18193841460,
+        "fits_budget": false,
+        "shortfall_bytes": 6597429761
+      }
+    ],
+    "single_impossible": true,
+    "tied_copy_if_split_bytes": 0,
+    "plan": {
+      "plan_schema_version": 1,
+      "model_id": "local/Qwen2.5-7B-Instruct",
+      "model_revision": "t053-local",
+      "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+      "context": 4096,
+      "concurrency": 1,
+      "margin": "1/10",
+      "hosts": [
+        {
+          "host_id": "a",
+          "budget_bytes": 11596411699
+        },
+        {
+          "host_id": "b",
+          "budget_bytes": 11596411699
+        }
+      ],
+      "feasible": true,
+      "slices": [
+        {
+          "host_id": "a",
+          "partitions": [
+            "embedding",
+            "block-0000-0001",
+            "block-0001-0002",
+            "block-0002-0003",
+            "block-0003-0004",
+            "block-0004-0005",
+            "block-0005-0006",
+            "block-0006-0007",
+            "block-0007-0008",
+            "block-0008-0009",
+            "block-0009-0010",
+            "block-0010-0011",
+            "block-0011-0012",
+            "block-0012-0013",
+            "block-0013-0014",
+            "block-0014-0015",
+            "block-0015-0016",
+            "block-0016-0017"
+          ],
+          "layer_range": [
+            0,
+            17
+          ],
+          "has_embedding": true,
+          "has_head": false,
+          "tied_copy": false,
+          "subtotal_bytes": 10230349880,
+          "margin_bytes": 1023034988,
+          "total_bytes": 11253384868,
+          "budget_bytes": 11596411699
+        },
+        {
+          "host_id": "b",
+          "partitions": [
+            "block-0017-0018",
+            "block-0018-0019",
+            "block-0019-0020",
+            "block-0020-0021",
+            "block-0021-0022",
+            "block-0022-0023",
+            "block-0023-0024",
+            "block-0024-0025",
+            "block-0025-0026",
+            "block-0026-0027",
+            "block-0027-0028",
+            "output-head"
+          ],
+          "layer_range": [
+            17,
+            28
+          ],
+          "has_embedding": false,
+          "has_head": true,
+          "tied_copy": false,
+          "subtotal_bytes": 7383317472,
+          "margin_bytes": 738331748,
+          "total_bytes": 8121649220,
+          "budget_bytes": 11596411699
+        }
+      ],
+      "reasons": [],
+      "m2": {
+        "valid": true,
+        "single_hosts": [],
+        "reasons": []
+      }
+    },
+    "stored_bytes": 15231302680,
+    "memory_candidate": true,
+    "execution": "not_evaluated"
+  },
+  "L": {
+    "profile": {
+      "model_id": "local/Qwen2.5-7B-Instruct",
+      "model_revision": "t053-local",
+      "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+      "context": 4096,
+      "concurrency": 1,
+      "margin": "1/10",
+      "kv_dtype": "bf16",
+      "offload": "none",
+      "weight_formats": [
+        {
+          "dtype": "bf16",
+          "method": "none"
+        }
+      ]
+    },
+    "single_hosts": [
+      {
+        "host_id": "a",
+        "total_vram_bytes": 17179869184,
+        "usable_bytes": 15461882265,
+        "quota_bytes": null,
+        "committed_bytes": 0,
+        "budget_bytes": 15461882265,
+        "weights_bytes": 15231233024,
+        "kv_bytes": 234881024,
+        "buffers_bytes": 1073741824,
+        "overhead_bytes": 0,
+        "margin_bytes": 1653985588,
+        "required_bytes": 18193841460,
+        "fits_budget": false,
+        "shortfall_bytes": 2731959195
+      },
+      {
+        "host_id": "b",
+        "total_vram_bytes": 17179869184,
+        "usable_bytes": 15461882265,
+        "quota_bytes": null,
+        "committed_bytes": 0,
+        "budget_bytes": 15461882265,
+        "weights_bytes": 15231233024,
+        "kv_bytes": 234881024,
+        "buffers_bytes": 1073741824,
+        "overhead_bytes": 0,
+        "margin_bytes": 1653985588,
+        "required_bytes": 18193841460,
+        "fits_budget": false,
+        "shortfall_bytes": 2731959195
+      }
+    ],
+    "single_impossible": true,
+    "tied_copy_if_split_bytes": 0,
+    "plan": {
+      "plan_schema_version": 1,
+      "model_id": "local/Qwen2.5-7B-Instruct",
+      "model_revision": "t053-local",
+      "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+      "context": 4096,
+      "concurrency": 1,
+      "margin": "1/10",
+      "hosts": [
+        {
+          "host_id": "a",
+          "budget_bytes": 15461882265
+        },
+        {
+          "host_id": "b",
+          "budget_bytes": 15461882265
+        }
+      ],
+      "feasible": true,
+      "slices": [
+        {
+          "host_id": "a",
+          "partitions": [
+            "embedding",
+            "block-0000-0001",
+            "block-0001-0002",
+            "block-0002-0003",
+            "block-0003-0004",
+            "block-0004-0005",
+            "block-0005-0006",
+            "block-0006-0007",
+            "block-0007-0008",
+            "block-0008-0009",
+            "block-0009-0010",
+            "block-0010-0011",
+            "block-0011-0012",
+            "block-0012-0013",
+            "block-0013-0014",
+            "block-0014-0015",
+            "block-0015-0016",
+            "block-0016-0017",
+            "block-0017-0018",
+            "block-0018-0019",
+            "block-0019-0020",
+            "block-0020-0021",
+            "block-0021-0022",
+            "block-0022-0023",
+            "block-0023-0024",
+            "block-0024-0025"
+          ],
+          "layer_range": [
+            0,
+            25
+          ],
+          "has_embedding": true,
+          "has_head": false,
+          "tied_copy": false,
+          "subtotal_bytes": 14026403256,
+          "margin_bytes": 1402640326,
+          "total_bytes": 15429043582,
+          "budget_bytes": 15461882265
+        },
+        {
+          "host_id": "b",
+          "partitions": [
+            "block-0025-0026",
+            "block-0026-0027",
+            "block-0027-0028",
+            "output-head"
+          ],
+          "layer_range": [
+            25,
+            28
+          ],
+          "has_embedding": false,
+          "has_head": true,
+          "tied_copy": false,
+          "subtotal_bytes": 3587264096,
+          "margin_bytes": 358726410,
+          "total_bytes": 3945990506,
+          "budget_bytes": 15461882265
+        }
+      ],
+      "reasons": [],
+      "m2": {
+        "valid": true,
+        "single_hosts": [],
+        "reasons": []
+      }
+    },
+    "stored_bytes": 15231302680,
+    "memory_candidate": true,
+    "execution": "not_evaluated"
+  }
+}
