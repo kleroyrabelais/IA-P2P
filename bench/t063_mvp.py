@@ -172,7 +172,7 @@ def read_report(path):
     value = json.loads(data.decode("utf-8"))
     if not isinstance(value, dict):
         raise ValueError("objet JSON attendu")
-    return value, hashlib.sha256(data).hexdigest()
+    return value, hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()  # octets versionnés par git
 
 
 def declared(report):

@@ -142,6 +142,12 @@ def test_unreadable_report_is_not_a_proof(tmp_path, content):
     assert verdicts(build(tmp_path, green), 0)[11] == OPEN
 
 
+def test_digest_does_not_depend_on_line_endings(tmp_path):
+    (tmp_path / "a.json").write_bytes(b'{\n"a": 1}\n')
+    (tmp_path / "b.json").write_bytes(b'{\r\n"a": 1}\r\n')
+    assert mvp.read_report(tmp_path / "a.json") == mvp.read_report(tmp_path / "b.json")
+
+
 def test_failed_or_empty_tests(tmp_path):
     assert verdicts(build(tmp_path, lambda f: (False, "1 en échec")), 1)[4] == FAIL
     assert verdicts(build(tmp_path, lambda f: (None, "aucun")), 1)[4] == OPEN
