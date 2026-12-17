@@ -93,4 +93,41 @@ Lots de travail (WP) : CDC Annexe E.2.
 
 | ID | Niv. | WP | Tâche | Réf. CDC | Statut |
 | --- | --- | --- | --- | --- | --- |
-| T-057 | M | WP0 | Actualiser les phases, les dépendances, les preuves et les suites après la phase 6 | §16–17 | EN COURS (Codex) |
+| T-057 | M | WP0 | Actualiser les phases, les dépendances, les preuves et les suites après la phase 6 | §16–17 | FAIT (Codex) — [Plan et preuves](plan-des-phases.md) |
+| T-058 | H | WP7 | Codec expérimental de Prefill INT8 par position et canaux FP16, validation bornée, décision coût et qualité, tests hors réseau | §9.8 | À FAIRE |
+| T-059 | H | WP5 | Choisir parmi les routes admises selon file, tête, ITL et T_ready, avec seuil strict de migration, amortissement et budget testés | §8.2–8.6 | À FAIRE |
+| T-060 | H | WP7 | Autoriser la duplication Decode sur miroir cohérent uniquement après p95, borner le travail et dédupliquer avec TokenLedger | §11.2 | À FAIRE |
+| T-061 | H | WP2 | Tester les six capacités sur un même adaptateur M1 et publier les écarts bloquants pour E9 | §9.1–9.2 | À FAIRE |
+| T-062 | H | WP2 | Comparer graphes CUDA et eager sur logits M1 à plusieurs coupures, annulation et libération avant choix du profil E1 | §9.7 | À FAIRE |
+| T-063 | M | WP0 | Agréger les douze preuves MVP par profil, refuser une preuve absente ou issue du mauvais matériel | §16.5 | À FAIRE |
+| T-064 | H | WP4 | Isoler le worker par OS, tester les refus de fichiers hors cache et de sockets non autorisées | §5.5 | À FAIRE |
+| T-065 | H | WP4 | Ajouter quotas de trafic et garde thermique avec refus explicite et test de récupération | §5.5 | À FAIRE |
+| T-066 | H | WP5 | Spécifier les messages de contrôle signés, versionnés et bornés, tester expiration et rejeu | §8.8 | À FAIRE |
+| T-067 | H | WP5 | Relier les baux distants au démarrage transactionnel des workers, simuler rupture avant et après validation | §8.7 | À FAIRE |
+| T-068 | M | WP0 | Automatiser les 16 cas E3 de RTT, pertes et débit, vérifier le modèle sur des mesures indépendantes | §17.2 | À FAIRE |
+| T-069 | H | WP6 | Gérer invitation, rotation et révocation des identités du réseau privé, tester une reconnexion après révocation | §7 | À FAIRE |
+| T-070 | H | WP6 | Sélectionner chemin direct ou relais authentifié avec temporisation et repli explicite entre NAT | §7 | À FAIRE |
+| T-071 | H | WP6 | Réguler les flux concurrents sous saturation, mesurer RTT en charge et équité par session | §7 | À FAIRE |
+| T-072 | H | WP7 | Calibrer hors ligne les canaux par révision, séparer corpus de calibration et de contrôle, versionner le profil signé | §9.8 | À FAIRE |
+| T-073 | H | WP3 | Négocier le codec de Prefill validé, vérifier l’accord des deux pairs et le refus des modes inconnus | §7 | À FAIRE |
+| T-074 | H | WP5 | Brancher la sélection de route sur plans et baux réels, comparer coût prévu et observé sans migration en plein token | §8.2 | À FAIRE |
+| T-075 | H | WP7 | Découper le Prefill sous crédits, prouver équivalence et absence de famine du Decode | §9.3 | À FAIRE |
+| T-076 | H | WP7 | Ordonnancer les micro-lots avec files bornées et annulation par session, requalifier la classe numérique | §9.3 | À FAIRE |
+| T-077 | H | WP7 | Isoler cache de préfixe et sessions persistantes par identité et modèle, tester expiration et purge | §8.9 | À FAIRE |
+| T-078 | H | WP7 | Implémenter l’option D sur client qualifié, vérifier tête, tirage et coût face à A | §9.5 | À FAIRE |
+| T-079 | H | WP7 | Vérifier les propositions spéculatives simples et tronquer le KV de tous les étages après rejet | §9.9 | À FAIRE |
+| T-080 | H | WP5 | Distinguer santé du lien, agent et tâche par historique, rejouer pertes et faux positifs | §11.1 | À FAIRE |
+| T-081 | H | WP5 | Raccorder détection, miroir et journal au superviseur avec budget et drainage, tester pannes simultanées | §11.3 | À FAIRE |
+| T-082 | H | WP9 | Émettre des reçus signés idempotents, vérifier doublons et litiges sans conserver le contenu | §13 | À FAIRE |
+| T-083 | M | WP0 | Simuler abus de crédits, équité et coût de réplication avant activation privée | §13 | À FAIRE |
+| T-084 | H | WP9 | Mesurer E8 par profondeur sur données autorisées, proposer limites de placement et tester leur application | §12 | À FAIRE |
+| T-085 | H | WP8 | Vérifier mises à jour signées et anti-retour, tester récupération après installation interrompue | §14 | À FAIRE |
+| T-086 | M | WP9 | Définir indicateurs locaux et procédure d’incident, vérifier export sans contenu ni identifiant sensible | §15 | À FAIRE |
+| T-087 | M | WP9 | Rassembler audit indépendant, AIPD, validation juridique, licences et E8, documenter décision et réserves | §17.3 | À FAIRE |
+| T-088 | H | WP7 | Tester un moteur MoE sur partitions déclarées avec oracle mono-hôte, coût de routage et panne d’expert | §17.1 | À FAIRE |
+| T-089 | H | WP7 | Tester un moteur SSM avec état borné, reprise déterministe et refus des états incompatibles | §17.1 | À FAIRE |
+| T-090 | H | WP7 | Comparer paliers et formats KV sur coût et qualité, tester effacement après éviction ou incident | §10 | À FAIRE |
+| T-091 | H | WP7 | Évaluer spéculation en arbre après la variante simple, borner branches et vérifier distribution et rollback | §9.9 | À FAIRE |
+| T-092 | H | WP9 | Évaluer exécution de confiance, validation d’attestation, expiration et coût, refuser toute promesse non vérifiée | §12 | À FAIRE |
+| T-093 | M | WP0 | Répéter une mise en service privée, seuils d’arrêt et restauration sur un lot pilote | §15 | À FAIRE |
+| T-094 | M | WP9 | Répéter retrait de version et de nœud, révocation, purge et contrôle des résidus | §15 | À FAIRE |
