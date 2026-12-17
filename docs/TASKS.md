@@ -94,9 +94,9 @@ Lots de travail (WP) : CDC Annexe E.2.
 | ID | Niv. | WP | Tâche | Réf. CDC | Statut |
 | --- | --- | --- | --- | --- | --- |
 | T-057 | M | WP0 | Actualiser les phases, les dépendances, les preuves et les suites après la phase 6 | §16–17 | FAIT (Codex) — [Plan et preuves](plan-des-phases.md) |
-| T-058 | H | WP7 | Codec expérimental de Prefill INT8 par position et canaux FP16, validation bornée, décision coût et qualité, tests hors réseau | §9.8 | À FAIRE |
-| T-059 | H | WP5 | Choisir parmi les routes admises selon file, tête, ITL et T_ready, avec seuil strict de migration, amortissement et budget testés | §8.2–8.6 | À FAIRE |
-| T-060 | H | WP7 | Autoriser la duplication Decode sur miroir cohérent uniquement après p95, borner le travail et dédupliquer avec TokenLedger | §11.2 | À FAIRE |
+| T-058 | H | WP7 | Codec expérimental de Prefill INT8 par position et canaux FP16, validation bornée, décision coût et qualité, tests hors réseau | §9.8 | EN COURS (Codex) |
+| T-059 | H | WP5 | Choisir parmi les routes admises selon file, tête, ITL et T_ready, avec seuil strict de migration, amortissement et budget testés | §8.2–8.6 | EN COURS (Codex) |
+| T-060 | H | WP7 | Autoriser la duplication Decode sur miroir cohérent uniquement après p95, borner le travail et dédupliquer avec TokenLedger | §11.2 | EN COURS (Codex) |
 | T-061 | H | WP2 | Tester les six capacités sur un même adaptateur M1 et publier les écarts bloquants pour E9 | §9.1–9.2 | À FAIRE |
 | T-062 | H | WP2 | Comparer graphes CUDA et eager sur logits M1 à plusieurs coupures, annulation et libération avant choix du profil E1 | §9.7 | À FAIRE |
 | T-063 | M | WP0 | Agréger les douze preuves MVP par profil, refuser une preuve absente ou issue du mauvais matériel | §16.5 | À FAIRE |
