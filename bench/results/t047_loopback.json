@@ -1,0 +1,90 @@
+{
+  "scope": "TCP IPv4 loopback only, no NAT",
+  "noise": "KK_25519_ChaChaPoly_SHA256",
+  "python": "3.13.5",
+  "os": "Windows-11-10.0.26300-SP0",
+  "versions": {
+    "noiseprotocol": "0.3.1",
+    "cryptography": "51.0.1"
+  },
+  "block_bytes": 262144,
+  "mib": 8,
+  "repeats": 4,
+  "warmup_mib_per_path": 1,
+  "sha256": "c97253ad976886a738e91b5e47194040364e1f624c76169551ca0a0aaddcdb8f",
+  "samples": [
+    {
+      "path": "direct",
+      "elapsed_ns": 39582900,
+      "mib_s": 202.107,
+      "sha256_ok": true,
+      "relay_tcp_bytes": {}
+    },
+    {
+      "path": "relay",
+      "elapsed_ns": 57820600,
+      "mib_s": 138.359,
+      "sha256_ok": true,
+      "relay_tcp_bytes": {
+        "forward": 8391616,
+        "reverse": 201
+      }
+    },
+    {
+      "path": "relay",
+      "elapsed_ns": 38606800,
+      "mib_s": 207.217,
+      "sha256_ok": true,
+      "relay_tcp_bytes": {
+        "forward": 8391616,
+        "reverse": 201
+      }
+    },
+    {
+      "path": "direct",
+      "elapsed_ns": 38256200,
+      "mib_s": 209.116,
+      "sha256_ok": true,
+      "relay_tcp_bytes": {}
+    },
+    {
+      "path": "direct",
+      "elapsed_ns": 57290500,
+      "mib_s": 139.639,
+      "sha256_ok": true,
+      "relay_tcp_bytes": {}
+    },
+    {
+      "path": "relay",
+      "elapsed_ns": 39892800,
+      "mib_s": 200.537,
+      "sha256_ok": true,
+      "relay_tcp_bytes": {
+        "forward": 8391616,
+        "reverse": 201
+      }
+    },
+    {
+      "path": "relay",
+      "elapsed_ns": 39437200,
+      "mib_s": 202.854,
+      "sha256_ok": true,
+      "relay_tcp_bytes": {
+        "forward": 8391616,
+        "reverse": 201
+      }
+    },
+    {
+      "path": "direct",
+      "elapsed_ns": 37994300,
+      "mib_s": 210.558,
+      "sha256_ok": true,
+      "relay_tcp_bytes": {}
+    }
+  ],
+  "median_mib_s": {
+    "direct": 205.6115,
+    "relay": 201.6955
+  },
+  "relay_over_direct": 0.981
+}
