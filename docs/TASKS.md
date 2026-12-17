@@ -99,12 +99,12 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-060 | H | WP7 | Autoriser la duplication Decode sur miroir cohérent uniquement après p95, borner le travail et dédupliquer avec TokenLedger | §11.2 | FAIT (Codex) — API `hedging.HedgeController`, [budget et arbitrage](duplication.md), tests de concurrence. Transport et annulation distante T-081. |
 | T-061 | H | WP2 | Tester les six capacités sur un même adaptateur M1 et publier les écarts bloquants pour E9 | §9.1–9.2 | À FAIRE |
 | T-062 | H | WP2 | Comparer graphes CUDA et eager sur logits M1 à plusieurs coupures, annulation et libération avant choix du profil E1 | §9.7 | À FAIRE |
-| T-063 | M | WP0 | Agréger les douze preuves MVP par profil, refuser une preuve absente ou issue du mauvais matériel | §16.5 | À FAIRE |
+| T-063 | M | WP0 | Agréger les douze preuves MVP par profil, refuser une preuve absente ou issue du mauvais matériel | §16.5 | EN COURS (Opus 5.5) |
 | T-064 | H | WP4 | Isoler le worker par OS, tester les refus de fichiers hors cache et de sockets non autorisées | §5.5 | À FAIRE |
 | T-065 | H | WP4 | Ajouter quotas de trafic et garde thermique avec refus explicite et test de récupération | §5.5 | À FAIRE |
 | T-066 | H | WP5 | Spécifier les messages de contrôle signés, versionnés et bornés, tester expiration et rejeu | §8.8 | À FAIRE |
 | T-067 | H | WP5 | Relier les baux distants au démarrage transactionnel des workers, simuler rupture avant et après validation | §8.7 | À FAIRE |
-| T-068 | M | WP0 | Automatiser les 16 cas E3 de RTT, pertes et débit, vérifier le modèle sur des mesures indépendantes | §17.2 | À FAIRE |
+| T-068 | M | WP0 | Automatiser les 16 cas E3 de RTT, pertes et débit, vérifier le modèle sur des mesures indépendantes | §17.2 | EN COURS (Opus 5.5) |
 | T-069 | H | WP6 | Gérer invitation, rotation et révocation des identités du réseau privé, tester une reconnexion après révocation | §7 | À FAIRE |
 | T-070 | H | WP6 | Sélectionner chemin direct ou relais authentifié avec temporisation et repli explicite entre NAT | §7 | À FAIRE |
 | T-071 | H | WP6 | Réguler les flux concurrents sous saturation, mesurer RTT en charge et équité par session | §7 | À FAIRE |
@@ -119,10 +119,10 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-080 | H | WP5 | Distinguer santé du lien, agent et tâche par historique, rejouer pertes et faux positifs | §11.1 | À FAIRE |
 | T-081 | H | WP5 | Raccorder détection, miroir et journal au superviseur avec budget et drainage, tester pannes simultanées | §11.3 | À FAIRE |
 | T-082 | H | WP9 | Émettre des reçus signés idempotents, vérifier doublons et litiges sans conserver le contenu | §13 | À FAIRE |
-| T-083 | M | WP0 | Simuler abus de crédits, équité et coût de réplication avant activation privée | §13 | À FAIRE |
+| T-083 | M | WP0 | Simuler abus de crédits, équité et coût de réplication avant activation privée | §13 | EN COURS (Opus 5.5) |
 | T-084 | H | WP9 | Mesurer E8 par profondeur sur données autorisées, proposer limites de placement et tester leur application | §12 | À FAIRE |
 | T-085 | H | WP8 | Vérifier mises à jour signées et anti-retour, tester récupération après installation interrompue | §14 | À FAIRE |
-| T-086 | M | WP9 | Définir indicateurs locaux et procédure d’incident, vérifier export sans contenu ni identifiant sensible | §15 | À FAIRE |
+| T-086 | M | WP9 | Définir indicateurs locaux et procédure d’incident, vérifier export sans contenu ni identifiant sensible | §15 | EN COURS (Opus 5.5) |
 | T-087 | M | WP9 | Rassembler audit indépendant, AIPD, validation juridique, licences et E8, documenter décision et réserves | §17.3 | À FAIRE |
 | T-088 | H | WP7 | Tester un moteur MoE sur partitions déclarées avec oracle mono-hôte, coût de routage et panne d’expert | §17.1 | À FAIRE |
 | T-089 | H | WP7 | Tester un moteur SSM avec état borné, reprise déterministe et refus des états incompatibles | §17.1 | À FAIRE |
