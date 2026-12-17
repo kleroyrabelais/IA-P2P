@@ -1,0 +1,655 @@
+{
+  "task": "T-063",
+  "cdc": "v9 §16.5",
+  "refused_reports": [],
+  "profiles": [
+    {
+      "profile": "profil 0 (une machine)",
+      "model": "M1",
+      "hosts": 1,
+      "network": "loopback",
+      "criteria": [
+        {
+          "criterion": 2,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "2.partitions",
+              "text": "M1 chargé depuis des partitions signées, une révision et une classe",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "signed_qwen_cuda.json",
+                  "sha256": "f4cad6b8fa8c9b3267fb35c6a11ebe0ce2aef1c52e6cd277a01a4ee764393ad3",
+                  "revision": "inconnue",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            },
+            {
+              "requirement": "2.tokenisation",
+              "text": "Vecteurs de tokenisation du manifeste conformes",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t044_http_m1_rtx5090.json : le rapport ne conclut pas sur cette exigence"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 3,
+          "verdict": "réussi",
+          "requirements": [
+            {
+              "requirement": "3.e2",
+              "text": "Sorties identiques au monolithe, Prefill et Decode",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "e2_worker_qwen_rtx5090.json",
+                  "sha256": "cb113fa150e46cc373f4f29271239b869594b7a136109e9f712204e5618e92ad",
+                  "revision": "inconnue",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 4,
+          "verdict": "réussi",
+          "requirements": [
+            {
+              "requirement": "4.trames",
+              "text": "Taille, forme, dtype, séquence, session et version contrôlées avant allocation",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_protocol.py tests/test_protocol_properties.py tests/test_worker_limits.py",
+                  "detail": "111 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 5,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "5.admission",
+              "text": "Budgets, baux et restitution après refus ou rupture",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_admission.py tests/test_session_open.py tests/test_contiguous_plan.py tests/test_pipeline_local.py",
+                  "detail": "143 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            },
+            {
+              "requirement": "5.preparation",
+              "text": "Coordinateur arrêté pendant la préparation ; crédits vérifiés sur les liens restés ouverts",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            },
+            {
+              "requirement": "5.liberation",
+              "text": "Nouvelle demande servie après rupture sur M1",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "t044_http_m1_rtx5090.json",
+                  "sha256": "60b4d79629bfbdd86403f7be78a4670f7a578161d0634dbfc877f11900bac87b",
+                  "revision": "inconnue",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 6,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "6.cpu_ram_vram",
+              "text": "Quotas CPU, RAM et VRAM vérifiés",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "t046_quotas_windows11_rtx5090.json",
+                  "sha256": "a7cc34aa21c1e56cc88d2e2d4a73d63f817d3f8bd40a882a46f1e6c32547537e",
+                  "revision": "4f15aefbe652",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            },
+            {
+              "requirement": "6.trafic_temperature",
+              "text": "Quotas réseau et température vérifiés (T-065)",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 7,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "7.latence",
+              "text": "TTFT, ITL p50/p95, débit et surcoût par saut",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "e3_lan_cpu_windows_nodelay.json : modèle non déclaré, M1 attendu"
+              ]
+            },
+            {
+              "requirement": "7.simulateur",
+              "text": "E3 simulé : modèle à ± 20 % sur les 16 cas",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "t068_e3_m1_netem.json",
+                  "sha256": "7cb4cac5d54c23a0c6812c08ad20c2e75c112e852f8e2d6b051629542630c55f",
+                  "revision": "inconnue",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            },
+            {
+              "requirement": "7.mise_en_service",
+              "text": "T_ready, file et T_head enregistrés",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t048_ready_rtx5090_win11.json : le rapport ne conclut pas sur cette exigence"
+              ]
+            },
+            {
+              "requirement": "7.volume_memoire",
+              "text": "Volume réseau et mémoire enregistrés",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 8,
+          "verdict": "réussi",
+          "requirements": [
+            {
+              "requirement": "8.reprise",
+              "text": "Perte d'un pair : reprise au bon index, sans doublon",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "e7_signed_worker_rtx5090.json",
+                  "sha256": "3c799d5599949eeb0ba1e00fd4058c0bd1d5b408a26c3d2c5fa315308bb4ccef",
+                  "revision": "inconnue",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            },
+            {
+              "requirement": "8.tardive",
+              "text": "Réponse tardive ou dupliquée rejetée",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_session.py tests/test_pipeline_local.py",
+                  "detail": "278 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 9,
+          "verdict": "réussi",
+          "requirements": [
+            {
+              "requirement": "9.refus",
+              "text": "Signature, empreinte ou gabarit invalide rejeté avant chargement",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_manifest.py tests/test_qwen_signed.py tests/test_qwen_chat.py",
+                  "detail": "133 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 10,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "10.isolation",
+              "text": "Worker sans réseau direct ni fichiers hors cache (T-064)",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            },
+            {
+              "requirement": "10.rpc",
+              "text": "Moteur RPC expérimental non exposé",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            },
+            {
+              "requirement": "10.kv",
+              "text": "KV libéré entre sessions",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "t044_http_m1_rtx5090.json",
+                  "sha256": "60b4d79629bfbdd86403f7be78a4670f7a578161d0634dbfc877f11900bac87b",
+                  "revision": "inconnue",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 11,
+          "verdict": "réussi",
+          "requirements": [
+            {
+              "requirement": "11.http",
+              "text": "Deux routes authentifiées, SSE, erreurs et annulation",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "t044_http_m1_rtx5090.json",
+                  "sha256": "60b4d79629bfbdd86403f7be78a4670f7a578161d0634dbfc877f11900bac87b",
+                  "revision": "inconnue",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        }
+      ],
+      "manifests": [
+        "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6"
+      ],
+      "numeric_classes": [
+        "qwen-m1-1/cuda-13.4/sm120/bfloat16/torch-2.15.0+cu134/hf-4.57.6/eager/det-1/tf32-0/batch1-fixed"
+      ],
+      "undeclared_manifest_or_class": true,
+      "single_configuration": false,
+      "verdict": "non évalué"
+    },
+    {
+      "profile": "M1-LAN (deux machines)",
+      "model": "M1",
+      "hosts": 2,
+      "network": "lan",
+      "criteria": [
+        {
+          "criterion": 1,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "1.lien",
+              "text": "Deux machines authentifiées reliées directement",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t038_windows_lan_cpu.json : modèle dev, M1 attendu"
+              ]
+            },
+            {
+              "requirement": "1.refus",
+              "text": "Identité refusée avant tout contenu",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_lan.py",
+                  "detail": "22 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 2,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "2.partitions",
+              "text": "M1 chargé depuis des partitions signées, une révision et une classe",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "signed_qwen_cuda.json : réseau loopback, lan attendu"
+              ]
+            },
+            {
+              "requirement": "2.tokenisation",
+              "text": "Vecteurs de tokenisation du manifeste conformes",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t044_http_m1_rtx5090.json : réseau loopback, lan attendu"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 3,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "3.e2",
+              "text": "Sorties identiques au monolithe, Prefill et Decode",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "e2_worker_qwen_rtx5090.json : réseau loopback, lan attendu"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 4,
+          "verdict": "réussi",
+          "requirements": [
+            {
+              "requirement": "4.trames",
+              "text": "Taille, forme, dtype, séquence, session et version contrôlées avant allocation",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_protocol.py tests/test_protocol_properties.py tests/test_worker_limits.py",
+                  "detail": "111 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 5,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "5.admission",
+              "text": "Budgets, baux et restitution après refus ou rupture",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_admission.py tests/test_session_open.py tests/test_contiguous_plan.py tests/test_pipeline_local.py",
+                  "detail": "143 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            },
+            {
+              "requirement": "5.preparation",
+              "text": "Coordinateur arrêté pendant la préparation ; crédits vérifiés sur les liens restés ouverts",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            },
+            {
+              "requirement": "5.liberation",
+              "text": "Nouvelle demande servie après rupture sur M1",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t044_http_m1_rtx5090.json : réseau loopback, lan attendu"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 6,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "6.cpu_ram_vram",
+              "text": "Quotas CPU, RAM et VRAM vérifiés",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t046_quotas_windows11_rtx5090.json : réseau loopback, lan attendu"
+              ]
+            },
+            {
+              "requirement": "6.trafic_temperature",
+              "text": "Quotas réseau et température vérifiés (T-065)",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 7,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "7.latence",
+              "text": "TTFT, ITL p50/p95, débit et surcoût par saut",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "e3_lan_cpu_windows_nodelay.json : modèle non déclaré, M1 attendu"
+              ]
+            },
+            {
+              "requirement": "7.simulateur",
+              "text": "E3 simulé : modèle à ± 20 % sur les 16 cas",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "t068_e3_m1_netem.json",
+                  "sha256": "7cb4cac5d54c23a0c6812c08ad20c2e75c112e852f8e2d6b051629542630c55f",
+                  "revision": "inconnue",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            },
+            {
+              "requirement": "7.mise_en_service",
+              "text": "T_ready, file et T_head enregistrés",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t048_ready_rtx5090_win11.json : réseau loopback, lan attendu"
+              ]
+            },
+            {
+              "requirement": "7.volume_memoire",
+              "text": "Volume réseau et mémoire enregistrés",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 8,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "8.reprise",
+              "text": "Perte d'un pair : reprise au bon index, sans doublon",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "e7_signed_worker_rtx5090.json : réseau loopback, lan attendu"
+              ]
+            },
+            {
+              "requirement": "8.tardive",
+              "text": "Réponse tardive ou dupliquée rejetée",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_session.py tests/test_pipeline_local.py",
+                  "detail": "278 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 9,
+          "verdict": "réussi",
+          "requirements": [
+            {
+              "requirement": "9.refus",
+              "text": "Signature, empreinte ou gabarit invalide rejeté avant chargement",
+              "verdict": "réussi",
+              "accepted": [
+                {
+                  "source": "tests/test_manifest.py tests/test_qwen_signed.py tests/test_qwen_chat.py",
+                  "detail": "133 tests réussis, 0 en échec, 0 ignorés",
+                  "passed": true
+                }
+              ],
+              "refused": []
+            }
+          ]
+        },
+        {
+          "criterion": 10,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "10.isolation",
+              "text": "Worker sans réseau direct ni fichiers hors cache (T-064)",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            },
+            {
+              "requirement": "10.rpc",
+              "text": "Moteur RPC expérimental non exposé",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            },
+            {
+              "requirement": "10.kv",
+              "text": "KV libéré entre sessions",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t044_http_m1_rtx5090.json : réseau loopback, lan attendu"
+              ]
+            }
+          ]
+        },
+        {
+          "criterion": 11,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "11.http",
+              "text": "Deux routes authentifiées, SSE, erreurs et annulation",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "t044_http_m1_rtx5090.json : réseau loopback, lan attendu"
+              ]
+            }
+          ]
+        }
+      ],
+      "manifests": [
+        "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6"
+      ],
+      "numeric_classes": [
+        "qwen-m1-1/cuda-13.4/sm120/bfloat16/torch-2.15.0+cu134/hf-4.57.6/eager/det-1/tf32-0/batch1-fixed"
+      ],
+      "undeclared_manifest_or_class": false,
+      "single_configuration": true,
+      "verdict": "non évalué"
+    },
+    {
+      "profile": "M2 (S, M ou L)",
+      "model": "M2",
+      "hosts": 2,
+      "network": "lan",
+      "criteria": [
+        {
+          "criterion": 12,
+          "verdict": "non évalué",
+          "requirements": [
+            {
+              "requirement": "12.m2",
+              "text": "M2 exécuté à 4 096 tokens, aucun hôte seul suffisant, pics mesurés (T-040)",
+              "verdict": "non évalué",
+              "accepted": [],
+              "refused": [
+                "aucune preuve enregistrée"
+              ]
+            }
+          ]
+        }
+      ],
+      "manifests": [],
+      "numeric_classes": [],
+      "undeclared_manifest_or_class": false,
+      "single_configuration": true,
+      "verdict": "non évalué"
+    }
+  ],
+  "mvp_verdict": "non évalué"
+}
