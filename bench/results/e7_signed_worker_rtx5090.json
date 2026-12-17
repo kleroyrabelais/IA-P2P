@@ -1,0 +1,25 @@
+{
+  "task": "T-043",
+  "scope": "signed Qwen M1 BF16, Noise loopback, warm local standby",
+  "gpu": "NVIDIA GeForce RTX 5090",
+  "numeric_class": "qwen-m1-1/cuda-13.4/sm120/bfloat16/torch-2.15.0+cu134/hf-4.57.6/eager/det-1/tf32-0/batch1-fixed",
+  "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+  "partition": [
+    24,
+    28
+  ],
+  "withheld_index": 16,
+  "worker_stopped": true,
+  "journal_zeroed": true,
+  "prompt_length": 16,
+  "replayed_bytes": 224032,
+  "resume_index": 16,
+  "replay_ms": 410.13830000156304,
+  "replayed_entries": 16,
+  "restored_positions": 31,
+  "loss_to_confirmation_ms": 418.8045000046259,
+  "confirmation_gap_ms": 559.9890000012238,
+  "generated_count": 64,
+  "same_as_reference": true,
+  "contiguous_indices": true
+}

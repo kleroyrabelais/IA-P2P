@@ -42,7 +42,7 @@ def hello():
     return make_hello(MODEL, local_fingerprint(MODEL, 7), numeric_class(MODEL, 1), 1)
 
 
-def exchange(link, frame):
+def exchange(link, frame, vocab_size=MODEL.vocab_size):
     link.send(frame)
     opening = frame.message_type == T.SESSION_OPEN
     reply = receive(link, T.SESSION_ACK if opening else T.ACTIVATION)
@@ -51,19 +51,20 @@ def exchange(link, frame):
     if opening:
         require(reply.control.max_context == frame.control.max_context, "réservation différente")
         return reply
-    decode_token_reply(reply, frame.sequence_id, MODEL.vocab_size, 1)
+    decode_token_reply(reply, frame.sequence_id, vocab_size, 1)
     credit = receive(link, T.CREDIT)
     require(credit.control.credits == 1, "crédit inattendu")
     return reply, credit
 
 
-def interrupt(sock, route, worker):
+def interrupt(sock, route, worker, *, greeting=None, vocab_size=MODEL.vocab_size):
     """Le dernier résultat est délibérément retenu avant l'arrêt du processus."""
     sock.settimeout(60)
     channel = _Channel(sock, route, False)
     with closing(Link(channel)) as up, closing(Link.connect(worker.host, worker.port, 10)) as down:
         down.settimeout(30)
-        handshake_responder(up, hello(), lambda: handshake_initiator(down, hello()))
+        greeting = greeting or hello()
+        handshake_responder(up, greeting, lambda: handshake_initiator(down, greeting))
         opening = receive(up, T.SESSION_OPEN)
         channel.check()
         require(opening.control.privacy is route.profile, "profil incompatible")
@@ -72,7 +73,7 @@ def interrupt(sock, route, worker):
             frame = receive(up, T.ACTIVATION)
             channel.check()
             require(frame.session_id == opening.session_id and frame.sequence_id == seq, "pas hors session")
-            reply, credit = exchange(down, frame)
+            reply, credit = exchange(down, frame, vocab_size)
             if seq == LOSS:
                 worker.stop()
                 require(worker.proc.poll() is not None, "worker toujours actif")
@@ -83,15 +84,16 @@ def interrupt(sock, route, worker):
 
 
 class Recovery:
-    def __init__(self):
+    def __init__(self, model=MODEL):
+        self.model = model
         self.events = Queue(maxsize=1)
         self.report = {}
 
-    def generate(self, pipe):
+    def generate(self, pipe, reference=None):
         sid = os.urandom(16)
         prompt = list(range(1, PROMPT_LEN + 1))
         params = SamplingParams(temperature=0.0)
-        expected = reference_generate(MODEL, 7, prompt, COUNT, params, sid)
+        expected = reference if reference is not None else reference_generate(self.model, 7, prompt, COUNT, params, sid)
         seen = []
 
         def confirm(index, token):
@@ -138,7 +140,7 @@ class Recovery:
             require(frame.sequence_id == seq, "séquence amont incorrecte")
             journal.append(encode_frame(frame))
             try:
-                reply, credit = exchange(active, frame)
+                reply, credit = exchange(active, frame, self.model.vocab_size)
             except P2PError as exc:
                 if exc.code != ErrorCode.E_PEER_LOST or active is not remote or not confirmed:
                     raise
@@ -147,7 +149,7 @@ class Recovery:
                 self._restore(local, opening, journal, confirmed)
                 restored = perf_counter()
                 active = local
-                reply, credit = exchange(active, frame)
+                reply, credit = exchange(active, frame, self.model.vocab_size)
                 self.report.update(resume_index=seq, replay_ms=(restored-lost)*1000,
                                    replayed_entries=len(confirmed), restored_positions=journal.confirmed_position)
             up.send(reply)
@@ -173,8 +175,8 @@ class Recovery:
             nonlocal count, size
             frame = decode_frame(packet)
             require(frame.sequence_id == count and count < len(confirmed), "suffixe non confirmé")
-            reply, _ = exchange(local, frame)
-            token, _ = decode_token_reply(reply, count, MODEL.vocab_size, 1)
+            reply, _ = exchange(local, frame, self.model.vocab_size)
+            token, _ = decode_token_reply(reply, count, self.model.vocab_size, 1)
             require(token == confirmed[count], "rejeu divergent")
             count += 1
             size += len(packet)

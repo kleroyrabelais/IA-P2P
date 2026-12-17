@@ -77,3 +77,20 @@ Le pas en attente est soumis une fois au secours. Les index livrés au client do
 Le [rapport du banc Windows](../bench/results/e7_lan_cpu_windows.json) réunit la sortie locale et le verdict confirmé par l’opérateur du portable. Après 16 réponses livrées sur le lien Ethernet/Wi-Fi, le Ryzen a retenu la réponse d’index 16 puis arrêté son worker. Le secours a reconstruit 31 positions à partir de 9 760 octets de trames locales (16 positions de Prefill et 15 pas unitaires). Il a repris à l’index 16. Les 64 sorties correspondent au témoin, les index sont contigus et le tampon source a été remis à zéro.
 
 Le rejeu avec ouverture de session a duré 25,82 ms. La confirmation est arrivée 27,41 ms après détection de la perte et 58,96 ms après la précédente. Ces mesures décrivent un passage unique avec une autre suite pytest active sur le principal. Elles ne qualifient ni la latence habituelle ni le modèle M1.
+
+### Reprise du M1 signé sur RTX 5090
+
+Le [passage M1](../bench/results/e7_signed_worker_rtx5090.json) utilise trois
+processus sur une carte. Le premier porte [0, 24), le dernier et son secours
+chaud portent chacun [24, 28). Après 16 réponses, le dernier processus s’arrête
+avant livraison de l’index 16. Le secours reconstruit 31 positions avec 224 032
+octets, puis livre l’index 16. Les 64 sorties sont identiques à la référence
+monolithique signée, sans trou ni doublon. Le journal source est effacé.
+
+Le rejeu prend 410,14 ms. La confirmation suit la perte détectée de 418,80 ms,
+avec 559,99 ms entre confirmations. Un seul passage en boucle locale sous Noise,
+avec d’autres tests sur la machine, donne un ordre de grandeur. La recette
+M1 entre machines et le contexte de 8 000 restent ouverts.
+
+Avec le répertoire et les clés locales préalablement vérifiés et 24 Gio libres,
+lancer `py -m bench.e7_signed_worker models/qwen-m1-signed --report reprise.json`.
