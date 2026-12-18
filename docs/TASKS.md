@@ -162,11 +162,11 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-315 | L | WP4 | Tester les refus hors cache, l’absence de réseau direct et le nettoyage du répertoire temporaire | T-064 · §5.5 | À FAIRE — T-314 |
 | T-316 | M | WP4 | Brancher les compteurs d’octets et sondes thermiques aux seuils configurés | T-065 · §5.5 | À FAIRE — Seuils hôte définis |
 | T-317 | L | WP4 | Rejouer les franchissements, la sonde absente et le retour sous le seuil | T-065 · §5.5 | À FAIRE — T-316 |
-| T-318 | M | WP5 | Générer le schéma versionné et vérifier tailles et champs obligatoires | T-066 · §8.8 | EN COURS (Opus 5.5, reprise de Codex) — Contrat signé défini |
+| T-318 | M | WP5 | Générer le schéma versionné et vérifier tailles et champs obligatoires | T-066 · §8.8 | FAIT (Opus 5.5, reprise de Codex) — `py -m scripts.control_schema` génère `schemas/control-v1.schema.json`, `--check` signale un écart ; champs, tailles et durée testés par opération. Nouvelle API partagée `p2pinfer.control`, sans appelant. [Cinq points à trancher dans T-066](adr/0019-controle-signe.md) avant usage réseau, dont la tolérance d’horloge |
 | T-319 | L | WP5 | Ajouter des cas d’expiration, de rejeu et de version inconnue hors vecteurs normatifs | T-066 · §8.8 | EN COURS (Codex) — T-318 |
 | T-320 | M | WP5 | Simuler les arrêts du coordinateur à chaque transition des baux distants | T-067 · §8.7 | À FAIRE — T-066 |
 | T-321 | L | WP5 | Vérifier qu’il ne reste ni bail orphelin ni double réservation après relance | T-067 · §8.7 | À FAIRE — T-320 |
-| T-322 | M | WP6 | Implémenter les commandes locales d’invitation, rotation et révocation avec état persistant | T-069 · §7 | EN COURS (Opus 5.5, reprise de Codex) — T-038 et format validé |
+| T-322 | M | WP6 | Implémenter les commandes locales d’invitation, rotation et révocation avec état persistant | T-069 · §7 | FAIT (Opus 5.5, reprise de Codex) — `py -m scripts.membership` : init, invite, redeem, rotate, revoke, refresh, export, état SQLite. Nouvelle API partagée `p2pinfer.membership`, `tests/test_membership.py`. [Contrat proposé](adr/0020-adhesion-privee.md) ; renouvellement à clés constantes et recette sur deux PC restent à T-069 |
 | T-323 | L | WP6 | Ajouter la matrice de reconnexion avec ancien certificat et invitation consommée | T-069 · §7 | EN COURS (Codex) — T-322 |
 | T-324 | M | WP6 | Instrumenter délai de connexion, chemin retenu et motif de repli sans exposer les adresses | T-070 · §7 | À FAIRE — T-069 |
 | T-325 | L | WP6 | Tester relais indisponible, délai direct dépassé et refus d’identité sans repli | T-070 · §7 | À FAIRE — T-324 |
