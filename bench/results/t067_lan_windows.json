@@ -1,0 +1,38 @@
+{
+  "reserved": {
+    "kv_open_bytes": 0,
+    "reserved_after": 0,
+    "launched": false,
+    "alive_after": false
+  },
+  "started": {
+    "kv_open_bytes": 0,
+    "reserved_after": 0,
+    "launched": true,
+    "alive_after": false
+  },
+  "opened": {
+    "kv_open_bytes": 49152,
+    "reserved_after": 0,
+    "launched": true,
+    "alive_after": false
+  },
+  "confirmed": {
+    "kv_open_bytes": 49152,
+    "reserved_after": 0,
+    "launched": true,
+    "alive_after": false
+  },
+  "serving": {
+    "kv_open_bytes": 49152,
+    "reserved_after": 0,
+    "launched": true,
+    "alive_after": false
+  },
+  "complete": {
+    "kv_open_bytes": 49152,
+    "reserved_after": 0,
+    "launched": true,
+    "alive_after": false
+  }
+}
