@@ -1,0 +1,32 @@
+{
+  "task": "T-093",
+  "objectifs": {
+    "sorties": "identiques au témoin monolithique pour chaque requête",
+    "erreurs": "aucune",
+    "kv": "zéro session et zéro octet réservé au repos, sur les deux étages",
+    "latence": "p95 du TTFT et de l'ITL sous les seuils, évalués après chaque requête"
+  },
+  "regles": {
+    "fenetre_requetes": 15,
+    "tokens_par_requete": 24,
+    "requetes_avant_latence": 5,
+    "deploiements_reference": 3,
+    "erreurs_max": 0,
+    "sorties_differentes_max": 0,
+    "facteur": 1.5,
+    "marge_ttft_ms": 50,
+    "plafond_itl_p95_ms": 250,
+    "plafond_ttft_p95_ms": 8000,
+    "alertes_d_arret": [
+      "node_unavailable",
+      "capacity_refused",
+      "peer_refused",
+      "repeated_errors",
+      "kv_not_released",
+      "itl_over_budget",
+      "ttft_over_budget"
+    ]
+  },
+  "reference": null,
+  "seuils": null
+}
