@@ -98,9 +98,9 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-059 | H | WP5 | Choisir parmi les routes admises selon file, tête, ITL et T_ready, avec seuil strict de migration, amortissement et budget testés | §8.2–8.6 | FAIT (Codex) — API `route_choice.choose_route`, [coût interactif et limites](choix-route.md), tests. Intégration T-074. |
 | T-060 | H | WP7 | Autoriser la duplication Decode sur miroir cohérent uniquement après p95, borner le travail et dédupliquer avec TokenLedger | §11.2 | FAIT (Codex) — API `hedging.HedgeController`, [budget et arbitrage](duplication.md), tests de concurrence. Transport et annulation distante T-081. |
 | T-061 | H | WP2 | Tester les six capacités sur un même adaptateur M1 et publier les écarts bloquants pour E9 | §9.1–9.2 | FAIT (Codex) — [Six contrôles sur RTX 5090](e9-alternatives.md) et tests. API QwenM1Engine étendue avec kv_truncate, capabilities et telemetry_report · Lots T-310, T-311 |
-| T-062 | H | WP2 | Comparer graphes CUDA et eager sur logits M1 à plusieurs coupures, annulation et libération avant choix du profil E1 | §9.7 | À FAIRE · Lots T-312, T-313 |
+| T-062 | H | WP2 | Comparer graphes CUDA et eager sur logits M1 à plusieurs coupures, annulation et libération avant choix du profil E1 | §9.7 | EN COURS (Codex) · Lots T-312, T-313 |
 | T-063 | M | WP0 | Agréger les douze preuves MVP par profil, refuser une preuve absente ou issue du mauvais matériel | §16.5 | FAIT — Opus 5.5. `bench/t063_mvp.py` lit les rapports et rejoue les tests. Sont refusés : rapport absent, mauvais modèle, mauvais réseau, trop peu d’hôtes, verdict contradictoire, manifestes ou classes numériques mélangés. [Dossier](recette-mvp.md) : MVP « non évalué ». Sans preuve à ce jour : `5.preparation`, `6.trafic_temperature`, `7.latence` et `7.volume_memoire` sur M1, `7.mise_en_service`, `10.isolation`, `10.rpc`, la tokenisation du manifeste, M1-LAN et M2. Les prochaines recettes ajoutent un bloc `mvp` (format dans `declared`) |
-| T-064 | H | WP4 | Isoler le worker par OS, tester les refus de fichiers hors cache et de sockets non autorisées | §5.5 | À FAIRE · Lots T-314, T-315 |
+| T-064 | H | WP4 | Isoler le worker par OS, tester les refus de fichiers hors cache et de sockets non autorisées | §5.5 | EN COURS (Codex) · Lots T-314, T-315 |
 | T-065 | H | WP4 | Ajouter quotas de trafic et garde thermique avec refus explicite et test de récupération | §5.5 | FAIT (Codex) — API HostGuard, [trafic réel et franchissements thermiques injectés](quotas.md) sur deux PC · Lots T-316, T-317 |
 | T-066 | H | WP5 | Spécifier les messages de contrôle signés, versionnés et bornés, tester expiration et rejeu | §8.8 | FAIT (Codex) — API ControlVerifier persistante et [contrat v1](adr/0019-controle-signe.md), rejeu après réouverture et expiration refusés sur LAN · Lots T-318, T-319 |
 | T-067 | H | WP5 | Relier les baux distants au démarrage transactionnel des workers, simuler rupture avant et après validation | §8.7 | FAIT (Codex) — API WorkerSlot, [cinq coupures et réadmission sur le Ryzen](baux-distants.md), CPU, aucun bail ou processus résiduel · Lots T-320, T-321 |
@@ -108,14 +108,14 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-069 | H | WP6 | Gérer invitation, rotation et révocation des identités du réseau privé, tester une reconnexion après révocation | §7 | FAIT (Codex) — API Authority.renew et [reconnexion LAN](adr/0020-adhesion-privee.md) après rotation et révocation, autorité hors ligne · Lots T-322, T-323 |
 | T-070 | H | WP6 | Sélectionner chemin direct ou relais authentifié avec temporisation et repli explicite entre NAT | §7 | À FAIRE · Lots T-324, T-325 |
 | T-071 | H | WP6 | Réguler les flux concurrents sous saturation, mesurer RTT en charge et équité par session | §7 | FAIT (Codex) — API FairPacer et [banc LAN](regulation.md) sur deux PC, trois flux à 20 Mbit/s au total, Jain médian ≥ 0,99997 dans les deux sens · Lots T-326, T-327 |
-| T-072 | H | WP7 | Calibrer hors ligne les canaux par révision, séparer corpus de calibration et de contrôle, versionner le profil signé | §9.8 | À FAIRE · Lots T-328, T-329, T-330, T-331 |
-| T-073 | H | WP3 | Négocier le codec de Prefill validé, vérifier l’accord des deux pairs et le refus des modes inconnus | §7 | À FAIRE · Lots T-332, T-333 |
+| T-072 | H | WP7 | Calibrer hors ligne les canaux par révision, séparer corpus de calibration et de contrôle, versionner le profil signé | §9.8 | EN COURS (Codex) · Lots T-328, T-329, T-330, T-331 |
+| T-073 | H | WP3 | Négocier le codec de Prefill validé, vérifier l’accord des deux pairs et le refus des modes inconnus | §7 | EN COURS (Codex) · Lots T-332, T-333 |
 | T-074 | H | WP5 | Brancher la sélection de route sur plans et baux réels, comparer coût prévu et observé sans migration en plein token | §8.2 | FAIT (Codex) — API admitted_route et RouteCursor, [deux plans CPU sous baux réels](choix-route.md), classement confirmé · Lots T-334, T-335 |
-| T-075 | H | WP7 | Découper le Prefill sous crédits, prouver équivalence et absence de famine du Decode | §9.3 | À FAIRE · Lots T-336, T-337 |
-| T-076 | H | WP7 | Ordonnancer les micro-lots avec files bornées et annulation par session, requalifier la classe numérique | §9.3 | À FAIRE · Lots T-338, T-339 |
-| T-077 | H | WP7 | Isoler cache de préfixe et sessions persistantes par identité et modèle, tester expiration et purge | §8.9 | À FAIRE · Lots T-340, T-341 |
+| T-075 | H | WP7 | Découper le Prefill sous crédits, prouver équivalence et absence de famine du Decode | §9.3 | EN COURS (Codex) · Lots T-336, T-337 |
+| T-076 | H | WP7 | Ordonnancer les micro-lots avec files bornées et annulation par session, requalifier la classe numérique | §9.3 | EN COURS (Codex) · Lots T-338, T-339 |
+| T-077 | H | WP7 | Isoler cache de préfixe et sessions persistantes par identité et modèle, tester expiration et purge | §8.9 | EN COURS (Codex) · Lots T-340, T-341 |
 | T-078 | H | WP7 | Implémenter l’option D sur client qualifié, vérifier tête, tirage et coût face à A | §9.5 | À FAIRE · Lots T-342, T-343 |
-| T-079 | H | WP7 | Vérifier les propositions spéculatives simples et tronquer le KV de tous les étages après rejet | §9.9 | À FAIRE · Lots T-344, T-345 |
+| T-079 | H | WP7 | Vérifier les propositions spéculatives simples et tronquer le KV de tous les étages après rejet | §9.9 | EN COURS (Codex) · Lots T-344, T-345 |
 | T-080 | H | WP5 | Distinguer santé du lien, agent et tâche par historique, rejouer pertes et faux positifs | §11.1 | FAIT (Codex) — API locale HealthDetector et [simulation reproductible](sante.md), tests de seuils et de récupération. Intégration T-081 · Lots T-346, T-347 |
 | T-081 | H | WP5 | Raccorder détection, miroir et journal au superviseur avec budget et drainage, tester pannes simultanées | §11.3 | FAIT (Codex) — API Supervisor et [cinq essais LAN CPU](supervision-lan.md), arrêt réel du worker, coupure du miroir, rejeu, retard et drainage. Intégration limitée au banc deux PC · Lots T-348, T-349 |
 | T-082 | H | WP9 | Émettre des reçus signés idempotents, vérifier doublons et litiges sans conserver le contenu | §13 | FAIT (Codex) — API Terms et Ledger, [reçu bilatéral, redépôt et recalcul LAN](adr/0021-recus-bilateraux.md), crédits désactivés · Lots T-350, T-351 |
@@ -127,7 +127,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-088 | H | WP7 | Tester un moteur MoE sur partitions déclarées avec oracle mono-hôte, coût de routage et panne d’expert | §17.1 | À FAIRE · Lots T-356, T-357 |
 | T-089 | H | WP7 | Tester un moteur SSM avec état borné, reprise déterministe et refus des états incompatibles | §17.1 | À FAIRE · Lots T-358, T-359 |
 | T-090 | H | WP7 | Comparer paliers et formats KV sur coût et qualité, tester effacement après éviction ou incident | §10 | À FAIRE · Lots T-360, T-361 |
-| T-091 | H | WP7 | Évaluer spéculation en arbre après la variante simple, borner branches et vérifier distribution et rollback | §9.9 | À FAIRE · Lots T-362, T-363 |
+| T-091 | H | WP7 | Évaluer spéculation en arbre après la variante simple, borner branches et vérifier distribution et rollback | §9.9 | EN COURS (Codex) · Lots T-362, T-363 |
 | T-092 | H | WP9 | Évaluer exécution de confiance, validation d’attestation, expiration et coût, refuser toute promesse non vérifiée | §12 | À FAIRE · Lots T-364, T-365 |
 | T-093 | M | WP0 | Répéter une mise en service privée, seuils d’arrêt et restauration sur un lot pilote | §15 | FAIT — Opus 5.5. [Répétition sur deux PC](lot-pilote.md), modèle CPU de développement, ni mise en service réelle ni recette MVP. Seuils figés avant les régressions (`bench/t093_objectifs.json`). Latence arrêtée à la 6e requête, sortie fausse à la 4e, contrôle sans arrêt. Version autorisée restaurée en 14,0 s et 13,7 s, ITL médian 0,98 et 0,99 fois l’initial. Versions non autorisées ou altérées refusées sur les deux PC. Un seul passage. `src/` inchangé |
 | T-094 | M | WP9 | Répéter retrait de version et de nœud, révocation, purge et contrôle des résidus | §15 | FAIT — Opus 5.5. [Répétition sur deux PC](retrait.md), modèle CPU de développement, ni retrait réel ni matrice de T-051. Résidus et critères figés avant la mesure (`bench/t094_criteres.json`), 23/23 remplis en un passage. Version refusée partout, nœud révoqué refusé à la reconnexion, lien actif coupé en 4,0 ms, témoins de résidus détectés. Un pair sans la nouvelle liste sert encore le nœud révoqué, 24 h au plus. Annonce de capacité et drainage progressif simulés par le banc. `src/` inchangé |
@@ -157,9 +157,9 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-310 | M | WP2 | Créer un banc unique par partition avec six verdicts et erreurs explicites | T-061 · §9.1–9.2 | FAIT (Codex) — RTX et poids M1 |
 | T-311 | L | WP2 | Tester la complétude du rapport E9 et documenter les capacités manquantes | T-061 · §9.1–9.2 | FAIT (Codex) — T-310 |
 | T-312 | M | WP2 | Mesurer les écarts de logits par coupure et les ressources avant et après annulation | T-062 · §9.7 | FAIT (Opus 5.5) — zéro position divergente sur 2 784 par configuration (monolithe, coupures 7, 14, 21), dont 96 Decode par graphes ; mémoire de l’allocateur rendue après `empty_cache`, sorties statiques des graphes non purgées ; `bench/results/t312_logits_rtx5090.json`, `docs/t052-kv.md` ; choix du profil laissé à T-062 |
-| T-313 | L | WP2 | Vérifier le refus des passages incomplets et distinguer égalité de séquence et de logits | T-062 · §9.7 | À FAIRE — T-312 |
-| T-314 | M | WP4 | Automatiser le lancement confiné et relever les accès autorisés et refusés sur chaque OS | T-064 · §5.5 | À FAIRE — Politique OS validée |
-| T-315 | L | WP4 | Tester les refus hors cache, l’absence de réseau direct et le nettoyage du répertoire temporaire | T-064 · §5.5 | À FAIRE — T-314 |
+| T-313 | L | WP2 | Vérifier le refus des passages incomplets et distinguer égalité de séquence et de logits | T-062 · §9.7 | EN COURS (Codex) — T-312 |
+| T-314 | M | WP4 | Automatiser le lancement confiné et relever les accès autorisés et refusés sur chaque OS | T-064 · §5.5 | EN COURS (Codex) — Politique OS validée |
+| T-315 | L | WP4 | Tester les refus hors cache, l’absence de réseau direct et le nettoyage du répertoire temporaire | T-064 · §5.5 | EN COURS (Codex) — T-314 |
 | T-316 | M | WP4 | Brancher les compteurs d’octets et sondes thermiques aux seuils configurés | T-065 · §5.5 | FAIT (Codex) — Seuils hôte définis |
 | T-317 | L | WP4 | Rejouer les franchissements, la sonde absente et le retour sous le seuil | T-065 · §5.5 | FAIT (Codex) — T-316 |
 | T-318 | M | WP5 | Générer le schéma versionné et vérifier tailles et champs obligatoires | T-066 · §8.8 | FAIT (Opus 5.5, reprise de Codex) — `py -m scripts.control_schema` génère `schemas/control-v1.schema.json`, `--check` signale un écart ; champs, tailles et durée testés par opération. Nouvelle API partagée `p2pinfer.control`, sans appelant. [Cinq points à trancher dans T-066](adr/0019-controle-signe.md) avant usage réseau, dont la tolérance d’horloge |
@@ -172,24 +172,24 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-325 | L | WP6 | Tester relais indisponible, délai direct dépassé et refus d’identité sans repli | T-070 · §7 | À FAIRE — T-324 |
 | T-326 | M | WP6 | Rejouer la saturation entre sessions et relever débit par flux et hausse du RTT | T-071 · §7 | FAIT (Codex) — T-068 |
 | T-327 | L | WP6 | Vérifier les unités, les flux inactifs et les mesures manquantes | T-071 · §7 | FAIT (Codex) — T-326 |
-| T-328 | M | WP7 | Construire le banc de calibration par modèle, frontière et révision avec jeux disjoints | T-072 · §9.8 | À FAIRE — T-058 et corpus autorisé |
-| T-329 | L | WP7 | Tester le rejet des corpus qui se recouvrent et des profils d’une autre révision | T-072 · §9.8 | À FAIRE — T-328 |
-| T-330 | M | WP7 | Automatiser le calcul KL et perplexité par profil avec seuils fixés avant contrôle | T-072 · §9.8 | À FAIRE — T-328 |
-| T-331 | L | WP7 | Documenter les paramètres reproductibles du banc et la lecture du verdict de qualité | T-072 · §9.8 | À FAIRE — T-330 |
-| T-332 | M | WP3 | Relier la décision du codec au résultat de négociation et tracer les octets économisés | T-073 · §7 | À FAIRE — T-042 et T-072 |
-| T-333 | L | WP3 | Tester le désaccord de profil, le Decode compressé et les capacités inconnues | T-073 · §7 | À FAIRE — T-332 |
+| T-328 | M | WP7 | Construire le banc de calibration par modèle, frontière et révision avec jeux disjoints | T-072 · §9.8 | EN COURS (Codex) — T-058 et corpus autorisé |
+| T-329 | L | WP7 | Tester le rejet des corpus qui se recouvrent et des profils d’une autre révision | T-072 · §9.8 | EN COURS (Codex) — T-328 |
+| T-330 | M | WP7 | Automatiser le calcul KL et perplexité par profil avec seuils fixés avant contrôle | T-072 · §9.8 | EN COURS (Codex) — T-328 |
+| T-331 | L | WP7 | Documenter les paramètres reproductibles du banc et la lecture du verdict de qualité | T-072 · §9.8 | EN COURS (Codex) — T-330 |
+| T-332 | M | WP3 | Relier la décision du codec au résultat de négociation et tracer les octets économisés | T-073 · §7 | EN COURS (Codex) — T-042 et T-072 |
+| T-333 | L | WP3 | Tester le désaccord de profil, le Decode compressé et les capacités inconnues | T-073 · §7 | EN COURS (Codex) — T-332 |
 | T-334 | M | WP5 | Adapter les estimations T_ready et les budgets des plans au sélecteur interactif | T-074 · §8.2 | FAIT (Codex) — T-059 et T-067 |
 | T-335 | L | WP5 | Ajouter des cas de route froide, seuil exact de 15 % et refus de migration en plein token | T-074 · §8.2 | FAIT (Codex) — T-334 |
-| T-336 | M | WP7 | Mesurer le temps d’attente du Decode selon la taille de bloc et les crédits disponibles | T-075 · §9.3 | À FAIRE — T-045 et règles de découpe |
-| T-337 | L | WP7 | Tester dernier bloc partiel, annulation et restitution des crédits | T-075 · §9.3 | À FAIRE — T-336 |
-| T-338 | M | WP7 | Construire le banc de files mixtes et relever le débit et le délai par session | T-076 · §9.3 | À FAIRE — T-075 |
-| T-339 | L | WP7 | Tester l’annulation au milieu d’un lot et l’ordre des réponses restantes | T-076 · §9.3 | À FAIRE — T-338 |
-| T-340 | M | WP7 | Brancher les durées de rétention et compteurs de purge à une horloge contrôlable | T-077 · §8.9 | À FAIRE — T-064 et identités |
-| T-341 | L | WP7 | Tester expiration à la limite du TTL et absence de réutilisation entre identités | T-077 · §8.9 | À FAIRE — T-340 |
+| T-336 | M | WP7 | Mesurer le temps d’attente du Decode selon la taille de bloc et les crédits disponibles | T-075 · §9.3 | EN COURS (Codex) — T-045 et règles de découpe |
+| T-337 | L | WP7 | Tester dernier bloc partiel, annulation et restitution des crédits | T-075 · §9.3 | EN COURS (Codex) — T-336 |
+| T-338 | M | WP7 | Construire le banc de files mixtes et relever le débit et le délai par session | T-076 · §9.3 | EN COURS (Codex) — T-075 |
+| T-339 | L | WP7 | Tester l’annulation au milieu d’un lot et l’ordre des réponses restantes | T-076 · §9.3 | EN COURS (Codex) — T-338 |
+| T-340 | M | WP7 | Brancher les durées de rétention et compteurs de purge à une horloge contrôlable | T-077 · §8.9 | EN COURS (Codex) — T-064 et identités |
+| T-341 | L | WP7 | Tester expiration à la limite du TTL et absence de réutilisation entre identités | T-077 · §8.9 | EN COURS (Codex) — T-340 |
 | T-342 | M | WP7 | Mesurer les coûts de tête côté client, octets et parité des tirages A et D | T-078 · §9.5 | À FAIRE — T-041 et client qualifié |
 | T-343 | L | WP7 | Documenter le refus d’une tête absente, incompatible ou hors budget | T-078 · §9.5 | À FAIRE — T-342 |
-| T-344 | M | WP7 | Automatiser les essais de rejet à chaque rang du brouillon avec graines fixées | T-079 · §9.9 | À FAIRE — Troncature KV validée |
-| T-345 | L | WP7 | Contrôler la longueur KV de chaque étage après rejet total et partiel | T-079 · §9.9 | À FAIRE — T-344 |
+| T-344 | M | WP7 | Automatiser les essais de rejet à chaque rang du brouillon avec graines fixées | T-079 · §9.9 | EN COURS (Codex) — Troncature KV validée |
+| T-345 | L | WP7 | Contrôler la longueur KV de chaque étage après rejet total et partiel | T-079 · §9.9 | EN COURS (Codex) — T-344 |
 | T-346 | M | WP5 | Créer des scénarios déterministes de perte, retard et retour à la normale par signal | T-080 · §11.1 | FAIT (Codex) — Horloge simulée |
 | T-347 | L | WP5 | Vérifier les limites temporelles et la séparation des verdicts de santé | T-080 · §11.1 | FAIT (Codex) — T-346 |
 | T-348 | M | WP5 | Injecter perte, réponse tardive et départ planifié dans le superviseur | T-081 · §11.3 | FAIT (Codex) — T-043, T-060 et T-080 |
@@ -206,7 +206,7 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-359 | L | WP7 | Tester un état tronqué, une révision incompatible et une position erronée | T-089 · §17.1 | À FAIRE — T-358 |
 | T-360 | M | WP7 | Comparer les paliers KV à budget et modèle constants, inclure coût de restauration | T-090 · §10 | À FAIRE — T-077 |
 | T-361 | L | WP7 | Vérifier que chaque éviction ou échec efface les copies temporaires | T-090 · §10 | À FAIRE — T-360 |
-| T-362 | M | WP7 | Mesurer les branches acceptées, le travail rejeté et les pics KV par profondeur | T-091 · §9.9 | À FAIRE — T-079 |
-| T-363 | L | WP7 | Tester arbre vide, plafond de branches et retour à la génération simple | T-091 · §9.9 | À FAIRE — T-362 |
+| T-362 | M | WP7 | Mesurer les branches acceptées, le travail rejeté et les pics KV par profondeur | T-091 · §9.9 | EN COURS (Codex) — T-079 |
+| T-363 | L | WP7 | Tester arbre vide, plafond de branches et retour à la génération simple | T-091 · §9.9 | EN COURS (Codex) — T-362 |
 | T-364 | M | WP9 | Mesurer le coût et exporter le verdict d’attestation sans identifiant matériel | T-092 · §12 | À FAIRE — Politique d’attestation définie |
 | T-365 | L | WP9 | Tester expiration, racine non reconnue et absence de promesse de confiance après échec | T-092 · §12 | À FAIRE — T-364 |
