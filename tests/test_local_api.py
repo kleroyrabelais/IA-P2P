@@ -1,11 +1,13 @@
 import http.client
 import json
+import socket
 import threading
+import time
 
 import pytest
 import torch
 
-from p2pinfer.local_api import MODEL_ID, create_server
+from p2pinfer.local_api import MODEL_ID, create_server, discard
 from p2pinfer.errors import ErrorCode, ProtocolError
 from p2pinfer.pipeline_client import PipelineClient
 
@@ -136,3 +138,32 @@ def test_http_disconnect_cancels_pipeline(server, monkeypatch):
         disconnected.set()
     assert cancelled.wait(timeout=5)
     assert call(server, "/v1/chat/completions", REQUEST)[0] == 200
+
+
+@pytest.mark.parametrize("path,key,kind,size,status", [
+    ("/v1/chat/completions", "wrong", "application/json", 40_000, 401),
+    ("/inconnu", "test-key", "application/json", 40_000, 404),
+    ("/v1/chat/completions", "test-key", "text/plain", 40_000, 415),
+    ("/v1/chat/completions", "test-key", "application/json", 200_000, 413),
+])
+def test_refusal_reaches_client_still_sending_body(server, path, key, kind, size, status):
+    with socket.create_connection(server.server_address, timeout=10) as sock:
+        sock.sendall((f"POST {path} HTTP/1.1\r\nHost: local\r\nAuthorization: Bearer {key}\r\n"
+                      f"Content-Type: {kind}\r\nContent-Length: {size}\r\n\r\n").encode())
+        time.sleep(0.2)  # le refus est déjà parti quand le corps arrive
+        for _ in range(4):
+            sock.sendall(b"x" * (size // 4))
+            time.sleep(0.02)
+        sock.shutdown(socket.SHUT_WR)
+        answer = b"".join(iter(lambda: sock.recv(65536), b""))
+    assert answer.startswith(f"HTTP/1.0 {status} ".encode())
+
+
+def test_unread_body_is_bounded_in_time_and_size():
+    for seconds, limit in ((0.2, 1 << 20), (30, 1000)):
+        left, right = socket.socketpair()
+        with left, right:
+            right.sendall(b"x" * 4000)  # le client garde ensuite sa connexion ouverte
+            start = time.monotonic()
+            discard(left, limit, seconds)
+            assert time.monotonic() - start < 5

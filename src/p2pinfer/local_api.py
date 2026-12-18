@@ -153,8 +153,33 @@ def pieces(tokens, chat, count):
         yield decoder.decode(chat.piece(token), final=last), "length" if last else None
 
 
+def discard(connection, limit=1 << 20, seconds=1.0):
+    """Termine l'envoi puis écarte un corps non lu, en taille et en durée bornées.
+
+    Fermer un socket qui a encore des octets à lire envoie une réinitialisation TCP : le client
+    peut alors perdre la réponse déjà envoyée, par exemple un 401.
+    """
+    deadline = time.monotonic() + seconds
+    try:
+        connection.shutdown(socket.SHUT_WR)
+        while limit > 0 and (left := deadline - time.monotonic()) > 0:
+            connection.settimeout(left)
+            data = connection.recv(min(limit, 65536))
+            if not data:
+                return
+            limit -= len(data)
+    except OSError:
+        pass  # client parti ou trop lent : la fermeture suit
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 15
+    unread = False  # corps annoncé mais pas encore lu
+
+    def finish(self):
+        super().finish()
+        if self.unread:
+            discard(self.connection)
 
     def log_message(self, *args):
         pass  # Une URL, un paramètre ou une erreur HTTP peut contenir du texte privé.
@@ -204,6 +229,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ConnectionAbortedError("lecteur parti")
 
     def do_POST(self):
+        self.unread = True
         if not self.authorized():
             return
         if self.path != "/v1/chat/completions":
@@ -226,6 +252,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(size)
             if len(raw) != size:
                 raise ValueError("corps incomplet")
+            self.unread = False
             body = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
             prompt, count, params, stream = parse_request(body, self.server.chat)
             sid = uuid.uuid4().hex

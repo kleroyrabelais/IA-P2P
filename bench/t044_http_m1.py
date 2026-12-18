@@ -118,6 +118,15 @@ class Bench:
         return time.perf_counter() - start
 
 
+    def wait_links(self, limit=15.0):
+        """Attend que l'agent local ait compté la fin de chaque lien."""
+        deadline = time.perf_counter() + limit
+        while self.server.agent._links:
+            if time.perf_counter() > deadline:
+                raise RuntimeError("lien de l'agent encore ouvert")
+            time.sleep(0.005)
+
+
 def parse(events):
     if events[-1][0] != b"[DONE]":
         raise RuntimeError("flux sans marqueur de fin")
@@ -150,7 +159,10 @@ def broken_stream(bench, body, action):
     """Panne après ouverture du flux : un événement terminal identifiable, jamais [DONE]."""
     with closing(bench.open({**body, "stream": True})) as conn:
         response = conn.getresponse()
-        if response.status != 200 or not response.readline().startswith(b"data: "):
+        if response.status != 200:
+            code = json.loads(response.read())["error"]["code"]
+            raise RuntimeError(f"flux refusé, HTTP {response.status} {code}")
+        if not response.readline().startswith(b"data: "):
             raise RuntimeError("flux absent")
         action()
         lines = [line[6:].strip() for line in response if line.strip()]
@@ -198,6 +210,7 @@ def recipe(bench, cases, references, long_body, cycles):
     checks["served_after_disconnects"] = bench.call(short)[0] == 200
     bench.wait_released()
 
+    bench.wait_links()  # la fin du lien précédent est comptée après la libération du KV
     links = sum(bench.server.agent.outcomes.values())
     auth.publish([auth.peer])
     checks["revoked_peer_refused_before_dial"] = (
