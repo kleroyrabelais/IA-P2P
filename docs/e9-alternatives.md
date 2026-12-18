@@ -14,3 +14,35 @@ Relevé du 8 décembre 2026. La date de maintenance est celle du dernier commit 
 Hivemind fournit la DHT et des primitives de calcul collaboratif utilisées par Petals. Sa licence est MIT et le commit examiné date du 4 janvier 2026. Une DHT publique dépasse le périmètre du MVP privé. [Code et cas d’usage](https://github.com/learning-at-home/hivemind/tree/4bd43b77895019b20d18d81d0d0c1a5ab9a10847)
 
 **Décision de Phase 0.** Conserver le moteur PyTorch contrôlé comme référence d’équivalence. Comparer Petals pour la reprise, prima.cpp pour le placement mémoire et llama.cpp RPC comme témoin LAN. Avant d’adopter un adaptateur, vérifier sur M1 les six capacités du §9.2, dont la troncature du KV et la libération après annulation. Comparer ensuite ITL, TTFT et mémoire à précision, prompt, batch et matériel identiques selon le §16.1. Le choix du moteur de production reste ouvert.
+
+## T-061 · Capacités du moteur contrôlé sur M1
+
+Le [rapport RTX 5090](../bench/results/t061_adapter_rtx5090.json) vérifie les
+six points du §9.2 sur **une instance** de `QwenM1Engine`. Pour reproduire cet
+essai avec le répertoire signé et le trousseau local déjà vérifiés de T-053,
+lancer depuis la racine avec le paquet installé et l’extra E2
+
+```powershell
+py -m bench.t061_adapter models/qwen-m1-signed --report qualification.json
+py -m pytest -q tests/test_qwen_m1.py tests/test_t061_adapter.py
+```
+
+| Capacité | Observation |
+| --- | --- |
+| Chargement partiel | La plage interne [10, 14) porte 1 864 462 336 octets de paramètres. La somme correspond aux tenseurs sélectionnés du manifeste signé. |
+| Positions | Un Prefill synthétique de 16 positions est suivi d’un refus E_INVALID_STATE à la position 15 puis d’un Decode accepté à 16. |
+| Frontière | Chaque sortie conserve la forme de l’entrée, 3 584 composantes BF16 finies par position. |
+| KV | 147 456 octets réservés pour 18 positions. Après retour de 17 à 16, le suffixe est nul et la nouvelle sortie est identique à l’octet près. |
+| Introspection | `capabilities()` déclare le profil, la classe numérique et les opérations disponibles. `telemetry_report()` compte paramètres et KV de la partition, hors allocations temporaires. |
+| Annulation | Un crochet sur la première couche demande l’annulation pendant le calcul. Le moteur renvoie E_CANCELLED, annule l’écriture de la position 17 et efface les tampons lors de la libération. Le processus CUDA dédié se termine avec le code 0. |
+
+La troncature conserve la réservation. Une erreur pendant cette opération rend
+la session inutilisable jusqu’à sa libération. L’annulation est coopérative,
+sans préemption des noyaux GPU. La sortie du processus délimite la vie du
+contexte CUDA. Le banc ne mesure pas la VRAM du bureau après cette sortie.
+
+Le §9.1 reste plus large. Les snapshots et la restauration du KV dans cet
+adaptateur, la qualification des graphes T-062 et les essais comparatifs des
+autres candidats restent ouverts. Ce résultat porte uniquement sur le profil
+eager signé et une frontière synthétique. Il ne valide ni une autre classe de
+GPU ni un trajet entre deux hôtes.

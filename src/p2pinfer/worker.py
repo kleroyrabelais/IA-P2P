@@ -768,8 +768,8 @@ def _drain_error(exc: BaseException) -> str:
 def _engine_kv_state(engine: Any) -> tuple[int, int]:
     """(sessions, octets KV réservés) pour tout moteur du worker.
 
-    Interface commune minimale : ``telemetry_report()`` (moteur de dev) ou, à défaut, la table
-    ``_sessions`` dont chaque entrée porte ``nbytes`` (moteur Qwen M1, T-037), lue sous ``_lock``.
+    Les moteurs de développement et Qwen M1 fournissent ``telemetry_report()``.
+    À défaut, lire sous ``_lock`` la table ``_sessions`` dont chaque entrée porte ``nbytes``.
     Un moteur sans aucune des deux est refusé explicitement, jamais compté comme vide.
     """
     report = getattr(engine, "telemetry_report", None)

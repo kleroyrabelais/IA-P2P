@@ -87,6 +87,42 @@ def engine(monkeypatch):
     return e
 
 
+def test_truncate_and_resume(engine, monkeypatch):
+    monkeypatch.setattr(engine, "numerical_class", lambda: "test")
+    engine.model.parameters = lambda: iter([torch.empty(5, dtype=torch.bfloat16)])
+    assert engine.capabilities()["kv_truncate"] and not engine.capabilities()["kv_snapshot"]
+    before = engine.telemetry_report()
+    assert before["weights_bytes"] == 10 and before["sessions"] == 1
+    inputs = {"token_ids": torch.tensor([1, 2, 3])}
+    engine.forward("s", inputs, 0, Phase.PREFILL)
+    engine.kv_truncate("s", 2)
+    assert engine.telemetry_report() == dict(before, kv_used_tokens=2)
+    for layer in engine._sessions["s"].cache.layers:
+        assert layer.length == 2 and layer.storage[:, :, :, :2].all()
+        assert not layer.storage[:, :, :, 2:].any()
+    engine.forward("s", {"token_ids": torch.tensor([4])}, 2, Phase.DECODE)
+    engine.kv_truncate("s", 0)
+    engine.forward("s", inputs, 0, Phase.PREFILL)
+
+
+@pytest.mark.parametrize("sid,pos", [("missing", 0), ("s", -1), ("s", 2), ("s", True), ([], 0)])
+def test_invalid_truncate_preserves_state(engine, sid, pos):
+    engine.forward("s", {"token_ids": torch.tensor([1])}, 0, Phase.PREFILL)
+    with pytest.raises(EngineError):
+        engine.kv_truncate(sid, pos)
+    assert all(l.length == 1 for l in engine._sessions["s"].cache.layers)
+
+
+def test_failed_truncate_disables_session(engine, monkeypatch):
+    def fail():
+        raise RuntimeError("sync")
+    monkeypatch.setattr(torch.cuda, "synchronize", fail)
+    with pytest.raises(RuntimeError, match="sync"):
+        engine.kv_truncate("s", 0)
+    with pytest.raises(EngineError, match="E_CANCELLED"):
+        engine.kv_truncate("s", 0)
+
+
 def test_capacity_is_global_and_release_zeroes(engine):
     with pytest.raises(EngineError, match="E_NO_CAPACITY"):
         engine.kv_reserve("other", 1)

@@ -4,8 +4,8 @@
 
 ## Ordre de travail
 
-1. **Dès maintenant.** Prototyper en parallèle T-058 (codec), T-059 (choix de route) et T-060 (doublons sur miroir). Ils alimentent T-072, T-074 et T-081. Sur la RTX, en série, T-061 puis T-062, sans autre charge de calcul. Préparer T-063 en parallèle.
-2. **Avant le LAN M1.** T-064 et T-065 sur chaque OS visé, T-066 puis T-067 sur les agents privés. Préparer T-068 en parallèle de T-044. Le Ryzen 8 Go permet de répéter les erreurs de lien, la fermeture et la purge sur le modèle CPU. Sa mémoire partagée ne constitue pas un budget CUDA.
+1. **Dès maintenant.** T-058, T-059 et T-060 alimentent T-072, T-074 et T-081. Les [six contrôles de T-061](e9-alternatives.md) passent sur M1 eager signé. Poursuivre sur la RTX avec T-062, sans autre charge de calcul pendant les chronométrages. Les sous-tâches M et L figurent en partie 7 de [TASKS](TASKS.md).
+2. **Avant le LAN M1.** T-064 et T-065 sur chaque OS visé, T-066 puis T-067 sur les agents privés. Réutiliser le banc T-068 avec T-044 lors de la recette physique. Le Ryzen 8 Go permet de répéter les erreurs de lien, la fermeture et la purge sur le modèle CPU. Sa mémoire partagée ne constitue pas un budget CUDA.
 3. **Deuxième GPU disponible.** Relever capacité utile et classe. En cas de classe distincte, commencer par T-025. Sur un couple compatible, exécuter T-039, T-044, T-043 et T-052 avec les mêmes poids signés. Choisir M2 par le §1.6 avant T-040. Deux accès Internet indépendants permettent de préparer T-047 séparément.
 4. **Décider.** Une coupure divergente inexpliquée arrête le passage. Si E3 dépasse 20 % d’erreur, réviser le modèle et le vérifier sur une autre série. Si aucun profil régional ne permet 4 tokens/s sur M2, recentrer sur LAN, privé et batch. La phase 0 reste ouverte jusqu’à justification du moteur, de la latence, de la coupure et du bénéfice mémoire.
 
@@ -21,7 +21,7 @@
 | E7 | [Journal et reprise](journal-frontiere.md) locaux à 1 000, 4 000 et 8 000, profil expérimental pour 8 000 | T-043, bascule LAN M1 sans doublon et prévision à ±25 % |
 | E8 | T-084 sur données autorisées | Courbes par profondeur et politique de placement avant T-087 |
 | E10 | [Précontrôle](e10-memory.md) S/M/L | T-040, M2 réel à 4 096 et pics par hôte |
-| E9, choix du moteur | Les révisions et limites des alternatives sont documentées | T-061, vérifier les six capacités du moteur (§9.2) et comparer les candidats retenus sur un banc identique. [Étude E9](e9-alternatives.md) |
+| E9, choix du moteur | T-061 valide les six capacités sur la partition M1 eager signée | Comparer les candidats sur le même banc. [Étude E9](e9-alternatives.md) |
 
 **T-025.** Le banc dispose d’une capture de 1 024 positions de M1 et des sorties de partition KAT en F32 et BF16 sur RTX 5090. Sur une deuxième classe compatible, reproduire la capture M1 avec le corpus v8 épinglé, puis exécuter `py bench/kat_partition_cuda.py` pour la petite partition. Vérifier les provenances, comparer séparément chaque dtype à son homologue et publier le plancher et le seuil retenu avant qualification. Cette mesure peut avancer en parallèle de l’intégration LAN sur une seule classe. [Protocole M1](../bench/results/kat_qwen_7b_rtx5090.md) · [Capture de partition](../bench/results/kat_partition_rtx5090.json)
 

@@ -235,6 +235,49 @@ class QwenM1Engine:
         from p2pinfer.journal import ReplayIdentity
         return ReplayIdentity(self.cfg, self.spec, self.fingerprint, self.numerical_class())
 
+    def capabilities(self):
+        return {
+            "engine": "qwen-m1", "architectures": [self.cfg.architecture],
+            "dtypes": [self.cfg.dtype], "quantizations": [], "batch_sizes": [1],
+            "phases": [Phase.PREFILL.value, Phase.DECODE.value], "devices": ["cuda"],
+            "max_context": self.cfg.max_context,
+            "native_boundary_dtype": self.cfg.dtype,
+            "boundary_tensors": [{"name": "residual_stream", "shape": ["tokens", self.cfg.d_model],
+                                  "dtype": self.cfg.dtype, "role": "residual"}],
+            "numerical_class": self.numerical_class(),
+            "deterministic": torch.are_deterministic_algorithms_enabled(),
+            "kv_truncate": True, "kv_snapshot": False,
+        }
+
+    def telemetry_report(self):
+        with self._lock:
+            return {
+                "partition": [self.spec.start, self.spec.end], "device": "cuda",
+                "weights_bytes": sum(p.numel() * p.element_size() for p in self.model.parameters()),
+                "kv_reserved_bytes": sum(s.nbytes for s in self._sessions.values()),
+                "kv_used_tokens": sum(s.length for s in self._sessions.values()),
+                "sessions": len(self._sessions), "kv_budget_bytes": self.kv_budget_bytes,
+            }
+
+    def kv_truncate(self, session_id, position):
+        """Conserve le préfixe [0, position) et la réservation initiale."""
+        if type(session_id) is not str or type(position) is not int:
+            raise EngineError(ErrorCode.E_MALFORMED, "session ou position KV invalide")
+        with self._lock, torch.inference_mode():
+            s = self._sessions.get(session_id)
+            if s is None or not 0 <= position <= s.length:
+                raise EngineError(ErrorCode.E_INVALID_STATE, "troncature KV hors préfixe")
+            if s.cancelled.is_set():
+                raise EngineError(ErrorCode.E_CANCELLED, "session annulée")
+            try:
+                s.cache.crop(position)
+                torch.cuda.synchronize()
+            except BaseException:
+                # Une troncature partielle n'est pas réversible.
+                s.cancelled.set()
+                raise
+            s.length = position
+
     def kv_reserve(self, session_id, max_context):
         if not isinstance(session_id, str) or not 1 <= len(session_id) <= 128:
             raise EngineError(ErrorCode.E_MALFORMED, "identifiant de session invalide")
