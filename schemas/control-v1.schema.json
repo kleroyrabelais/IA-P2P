@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "p2pinfer control v1",
+  "description": "Le schéma ne suffit pas à accepter une trame. ADR-0019 décrit les règles supplémentaires : JSON canonique, entiers stricts, durée, tailles, corps, identités, signature et rejeu.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "network": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]+(?![\\s\\S])"
+    },
+    "sender": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]+(?![\\s\\S])"
+    },
+    "recipient": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]+(?![\\s\\S])"
+    },
+    "nonce": {
+      "type": "string",
+      "minLength": 32,
+      "maxLength": 32,
+      "pattern": "^[0-9a-f]+(?![\\s\\S])"
+    },
+    "issued_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "expires_at": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "body_sha256": {
+      "type": "string",
+      "minLength": 64,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]+(?![\\s\\S])"
+    },
+    "signature": {
+      "type": "string",
+      "minLength": 128,
+      "maxLength": 128,
+      "pattern": "^[0-9a-f]+(?![\\s\\S])"
+    },
+    "operation": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "version",
+    "network",
+    "sender",
+    "recipient",
+    "nonce",
+    "issued_at",
+    "expires_at",
+    "body_sha256",
+    "signature",
+    "operation"
+  ],
+  "oneOf": [
+    {
+      "properties": {
+        "operation": {
+          "enum": [
+            "createSession",
+            "announceCapabilities",
+            "submitReceipt"
+          ]
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[!-~]+(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "operation",
+        "idempotency_key"
+      ]
+    },
+    {
+      "properties": {
+        "operation": {
+          "enum": [
+            "getSession",
+            "cancelSession"
+          ]
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[!-~]+(?![\\s\\S])"
+        }
+      },
+      "required": [
+        "operation",
+        "session_id"
+      ]
+    },
+    {
+      "properties": {
+        "operation": {
+          "enum": [
+            "listModels",
+            "getNetworkHealth"
+          ]
+        }
+      },
+      "required": [
+        "operation"
+      ]
+    }
+  ],
+  "unevaluatedProperties": false
+}
