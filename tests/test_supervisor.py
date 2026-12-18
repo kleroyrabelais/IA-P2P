@@ -84,7 +84,7 @@ def test_slow_duplicate_and_cancellation(first, loser):
 
 def test_two_host_evidence():
     path = Path(__file__).parents[1] / "bench/results/t081_lan_windows.json"
-    rows = json.loads(path.read_text(encoding="utf-8"))
+    rows = json.loads(path.read_text(encoding="utf-8"))["cases"]
     assert sorted(row["case"] for row in rows) == ["dual", "journal", "late", "mirror", "planned"]
     for row in rows:
         case = row["case"]
