@@ -1,0 +1,700 @@
+{
+  "task": "T-094",
+  "scope": "répétition de procédure, deux PC Windows du propriétaire, modèle CPU de développement ; ni retrait réel, ni recette MVP, ni matrice de T-051",
+  "date": "2026-12-18",
+  "torch": "2.15.0+cpu",
+  "commit_banc": "fd5f58fb3f583e09346b330e9d2466cd2b2d2c82",
+  "commit_criteres": "fd5f58fb3f583e09346b330e9d2466cd2b2d2c82",
+  "versions": {
+    "version-gardee": "0083f8243e699224ad7e4474b9dd09bae23980feba19650471ee6d21388069cd",
+    "version-retiree": "04ef1369f766c23770f6ab997ccafe06cc0d8f4c0767039fc892ddc519270459"
+  },
+  "releves": {
+    "avant": {
+      "principal": {
+        "fichiers": {
+          "outil": 5
+        },
+        "octets": 100777,
+        "processus": {},
+        "ports": {},
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      },
+      "second": {
+        "fichiers": {
+          "outil": 5
+        },
+        "octets": 100777,
+        "processus": {},
+        "ports": {},
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      }
+    },
+    "en_service": {
+      "principal": {
+        "fichiers": {
+          "autorite": 1,
+          "certificats_restants": 2,
+          "certificats_retires": 1,
+          "etat_anti_rejeu": 1,
+          "identite_retiree": 1,
+          "identites_restantes": 1,
+          "journaux": 2,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40,
+          "version_retiree": 40
+        },
+        "octets": 1288807,
+        "processus": {
+          "c": 3,
+          "x": 3
+        },
+        "ports": {
+          "c": 2,
+          "x": 2
+        },
+        "registres_citant_la_version_retiree": 1,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      },
+      "second": {
+        "fichiers": {
+          "certificats_restants": 2,
+          "certificats_retires": 1,
+          "etat_anti_rejeu": 1,
+          "identites_restantes": 1,
+          "journaux": 1,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40,
+          "version_retiree": 40
+        },
+        "octets": 1260071,
+        "processus": {
+          "r": 2
+        },
+        "ports": {
+          "r": 2
+        },
+        "registres_citant_la_version_retiree": 1,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      }
+    },
+    "apres_version": {
+      "principal": {
+        "fichiers": {
+          "autorite": 1,
+          "certificats_restants": 2,
+          "certificats_retires": 1,
+          "etat_anti_rejeu": 1,
+          "identite_retiree": 1,
+          "identites_restantes": 1,
+          "journaux": 2,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 709658,
+        "processus": {
+          "c": 0,
+          "x": 0
+        },
+        "ports": {
+          "c": 0,
+          "x": 0
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      },
+      "second": {
+        "fichiers": {
+          "certificats_restants": 2,
+          "certificats_retires": 1,
+          "etat_anti_rejeu": 1,
+          "identites_restantes": 1,
+          "journaux": 1,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 680922,
+        "processus": {
+          "r": 0
+        },
+        "ports": {
+          "r": 0
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      }
+    },
+    "avant_purge_noeud": {
+      "principal": {
+        "fichiers": {
+          "autorite": 1,
+          "certificats_restants": 2,
+          "certificats_retires": 1,
+          "etat_anti_rejeu": 2,
+          "identite_retiree": 1,
+          "identites_restantes": 1,
+          "journaux": 2,
+          "liste_courante": 1,
+          "listes_anciennes": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 709811,
+        "processus": {
+          "c": 3,
+          "x": 0
+        },
+        "ports": {
+          "c": 2,
+          "x": 0
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      },
+      "second": {
+        "fichiers": {
+          "certificats_restants": 2,
+          "certificats_retires": 1,
+          "etat_anti_rejeu": 2,
+          "identites_restantes": 1,
+          "journaux": 1,
+          "liste_courante": 1,
+          "listes_anciennes": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 681075,
+        "processus": {
+          "r": 2
+        },
+        "ports": {
+          "r": 2
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      }
+    },
+    "apres_noeud": {
+      "principal": {
+        "fichiers": {
+          "autorite": 1,
+          "certificats_restants": 2,
+          "etat_anti_rejeu": 2,
+          "identites_restantes": 1,
+          "journaux": 2,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 709450,
+        "processus": {
+          "c": 3,
+          "x": 0
+        },
+        "ports": {
+          "c": 2,
+          "x": 0
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      },
+      "second": {
+        "fichiers": {
+          "certificats_restants": 2,
+          "etat_anti_rejeu": 2,
+          "identites_restantes": 1,
+          "journaux": 1,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 680778,
+        "processus": {
+          "r": 2
+        },
+        "ports": {
+          "r": 2
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      }
+    },
+    "fin": {
+      "principal": {
+        "fichiers": {
+          "autorite": 1,
+          "etat_anti_rejeu": 2,
+          "journaux": 2,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 709064,
+        "processus": {
+          "c": 0,
+          "x": 0
+        },
+        "ports": {
+          "c": 0,
+          "x": 0
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      },
+      "second": {
+        "fichiers": {
+          "etat_anti_rejeu": 2,
+          "journaux": 1,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 680392,
+        "processus": {
+          "r": 0
+        },
+        "ports": {
+          "r": 0
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      }
+    },
+    "temoin": {
+      "principal": {
+        "fichiers": {
+          "autorite": 1,
+          "etat_anti_rejeu": 2,
+          "identite_retiree": 1,
+          "journaux": 2,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "temporaires": 1,
+          "version_gardee": 40,
+          "version_retiree": 1
+        },
+        "octets": 709256,
+        "processus": {
+          "temoin_principal": 1
+        },
+        "ports": {
+          "temoin_principal": 1
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      },
+      "second": {
+        "fichiers": {
+          "etat_anti_rejeu": 2,
+          "identite_retiree": 1,
+          "journaux": 1,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "temporaires": 1,
+          "version_gardee": 40,
+          "version_retiree": 1
+        },
+        "octets": 680584,
+        "processus": {
+          "temoin_second": 1
+        },
+        "ports": {
+          "temoin_second": 1
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      }
+    },
+    "apres_temoin": {
+      "principal": {
+        "fichiers": {
+          "autorite": 1,
+          "etat_anti_rejeu": 2,
+          "journaux": 2,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 709064,
+        "processus": {
+          "c": 0,
+          "x": 0,
+          "temoin_principal": 0
+        },
+        "ports": {
+          "c": 0,
+          "x": 0,
+          "temoin_principal": 0
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      },
+      "second": {
+        "fichiers": {
+          "etat_anti_rejeu": 2,
+          "journaux": 1,
+          "liste_courante": 1,
+          "outil": 5,
+          "registre_courant": 1,
+          "reseau": 2,
+          "version_gardee": 40
+        },
+        "octets": 680392,
+        "processus": {
+          "r": 0,
+          "temoin_second": 0
+        },
+        "ports": {
+          "r": 0,
+          "temoin_second": 0
+        },
+        "registres_citant_la_version_retiree": 0,
+        "journaux_octets": 0,
+        "journaux_marqueurs": 0,
+        "copies_de_cles": 0
+      }
+    }
+  },
+  "durees_s": {
+    "retrait_de_version": 46.9,
+    "retrait_de_noeud": 15.7,
+    "revocation": 15.1,
+    "fin": 9.6
+  },
+  "version": {
+    "service_avant": [
+      true,
+      true
+    ],
+    "sert_encore_apres_retrait_du_registre": true,
+    "drainage": {
+      "index_au_drainage": 5,
+      "nouvelle_demande": "E_NO_CAPACITY",
+      "issue": "ok",
+      "tokens": 112,
+      "conforme_au_temoin": true,
+      "kv_apres": [
+        0,
+        0
+      ]
+    },
+    "arret": {
+      "c": {
+        "complet": true,
+        "kv_octets": 0
+      },
+      "x": {
+        "complet": true,
+        "kv_octets": 0
+      },
+      "r": {
+        "complet": true,
+        "kv_octets": 0
+      }
+    },
+    "refus": {
+      "demarrage": [
+        "version altérée ou non autorisée pour cet usage",
+        "version altérée ou non autorisée pour cet usage"
+      ],
+      "restauration": [
+        "version altérée ou non autorisée pour cet usage",
+        "version altérée ou non autorisée pour cet usage"
+      ],
+      "temoin_version_gardee": [
+        null,
+        null
+      ],
+      "ancien_registre": [
+        "registre plus ancien que le dernier accepté",
+        "registre plus ancien que le dernier accepté"
+      ],
+      "nouveau_depot": [
+        "version altérée ou non autorisée pour cet usage",
+        "version altérée ou non autorisée pour cet usage"
+      ],
+      "apres_purge": [
+        "version altérée ou non autorisée pour cet usage",
+        "version altérée ou non autorisée pour cet usage"
+      ]
+    },
+    "ancien_registre_avant_acceptation_du_nouveau": [
+      null,
+      null
+    ],
+    "ancien_registre_sans_etat_anti_rejeu": [
+      null,
+      null
+    ],
+    "fichiers_purges": {
+      "principal": 42,
+      "second": 42
+    }
+  },
+  "noeud": {
+    "service_avant": [
+      true,
+      true
+    ],
+    "capacites_avant": {
+      "disponibles": [
+        "c",
+        "x"
+      ],
+      "route": "x",
+      "plan": [
+        "x",
+        "r"
+      ],
+      "plan_si_budgets_non_mis_a_jour": [
+        "x",
+        "r"
+      ]
+    },
+    "drainage": {
+      "index_au_drainage": 5,
+      "nouvelle_demande": "E_NO_CAPACITY",
+      "issue": "annulee",
+      "tokens": 33,
+      "conforme_au_temoin": true,
+      "kv_apres": [
+        0,
+        0
+      ],
+      "autre_noeud_conforme": true
+    },
+    "capacites_pendant": {
+      "disponibles": [
+        "c"
+      ],
+      "route": "c",
+      "plan": [
+        "c",
+        "r"
+      ],
+      "plan_si_budgets_non_mis_a_jour": [
+        "x",
+        "r"
+      ]
+    },
+    "arret": {
+      "x": {
+        "complet": true,
+        "kv_octets": 0
+      }
+    },
+    "capacites_apres": {
+      "disponibles": [
+        "c"
+      ],
+      "route": "c",
+      "plan": [
+        "c",
+        "r"
+      ],
+      "plan_si_budgets_non_mis_a_jour": [
+        "x",
+        "r"
+      ]
+    },
+    "kv_restant": [
+      0,
+      0
+    ]
+  },
+  "revocation": {
+    "avant_diffusion": {
+      "reconnexion": "ok",
+      "service": true
+    },
+    "liste_installee": {
+      "c": "ok",
+      "x": "E_UNTRUSTED"
+    },
+    "revocation_a_installation_s": 6.41,
+    "lien_actif": {
+      "delai_ms": 4.01,
+      "code": "E_UNTRUSTED",
+      "issue_cote_retire": "E_PEER_LOST",
+      "tokens_recus": 6,
+      "tokens_demandes": 112
+    },
+    "lien_inactif": {
+      "encore_ouvert": 1,
+      "attente_s": 2,
+      "issue": "E_PEER_LOST",
+      "tokens": 0
+    },
+    "kv_apres_coupure": [
+      0,
+      0
+    ],
+    "reconnexion": {
+      "issue_cote_retire": "E_PEER_LOST",
+      "refus_E_UNTRUSTED_cote_second_pc": 1
+    },
+    "service_apres": true,
+    "liste_rejouee": {
+      "pairs": {
+        "c": "E_UNTRUSTED",
+        "x": "E_UNTRUSTED"
+      },
+      "reconnexion_du_retire": "E_PEER_LOST",
+      "reconnexion_du_noeud_autorise": "E_PEER_LOST",
+      "service_du_noeud_autorise": false
+    },
+    "liste_retablie": {
+      "pairs": {
+        "c": "ok",
+        "x": "E_UNTRUSTED"
+      },
+      "reconnexion_du_noeud_autorise": "ok",
+      "service_sur_un_lien_rouvert": true
+    },
+    "route_neuve": {
+      "ancienne_liste_avec_plancher": "E_UNTRUSTED",
+      "ancienne_liste_sans_plancher": "ok",
+      "liste_courante_sans_plancher": "E_UNTRUSTED"
+    },
+    "nouvelle_invitation": "E_UNTRUSTED",
+    "arret": {
+      "x": {
+        "complet": true,
+        "kv_octets": 0
+      }
+    },
+    "kv_restant": [
+      0,
+      0
+    ],
+    "fichiers_purges": {
+      "principal": 3,
+      "second": 2
+    },
+    "copies_de_cles": 0,
+    "ligne_revoquee_conservee": 1,
+    "service_apres_purge": true
+  },
+  "fin": {
+    "liste_installee_sur_le_principal": {
+      "r": "E_UNTRUSTED"
+    },
+    "connexion_vers_le_second_pc": "E_UNTRUSTED",
+    "connexions_recues_par_le_second_pc": 0,
+    "arret": {
+      "c": {
+        "complet": true,
+        "kv_octets": 0
+      },
+      "r": {
+        "complet": true,
+        "kv_octets": 0
+      }
+    }
+  },
+  "controles": {
+    "version_session_en_cours_terminee": true,
+    "version_nouvelles_sessions_refusees": true,
+    "version_arret_complet_kv_zero": true,
+    "version_refusee_partout": true,
+    "version_ancien_registre_refuse": true,
+    "version_residus_purges": true,
+    "noeud_session_annulee_proprement": true,
+    "noeud_nouvelles_sessions_refusees": true,
+    "noeud_absent_des_plans": true,
+    "noeud_arret_complet_kv_zero": true,
+    "revocation_temoin_accepte_avant": true,
+    "revocation_lien_actif_coupe": true,
+    "revocation_lien_inactif_inutilisable": true,
+    "revocation_reconnexion_refusee": true,
+    "revocation_liste_rejouee_refusee": true,
+    "revocation_identite_non_readmise": true,
+    "revocation_du_second_pc": true,
+    "noeud_residus_purges": true,
+    "service_intact": true,
+    "journaux_sans_contenu": true,
+    "fin_residus_purges": true,
+    "temoin_detecte": true,
+    "demontage_complet": true
+  },
+  "demontage": {
+    "dossier_absent": {
+      "principal": true,
+      "second": true
+    },
+    "nouveaux_noms_exterieurs": {
+      "second": {
+        "attribuables": 0,
+        "autres": 0
+      },
+      "principal": {
+        "attribuables": 0,
+        "autres": 0
+      }
+    }
+  },
+  "duree_s": 95.7,
+  "repetition_reussie": true
+}
