@@ -218,7 +218,7 @@ def last_stage(args):
     worker = launch_worker(7, CUT, MODEL.n_layers, quota=QuotaSpec(cpu_percent=50, ram_bytes=2 << 30))
     try:
         with socket.create_server((args.hote, args.port), backlog=1) as listener:
-            listener.settimeout(60)
+            listener.settimeout(20)
             emit("pret", port=listener.getsockname()[1])
             with accept(listener, args.pair) as sock:
                 route = pair(sock, True, approve)
@@ -406,12 +406,13 @@ class SshMachine:
                 f"{self.python} -u -m bench.t093_pilot noeud {words}")
         return Process(["ssh", *self.options, self.target, line])
 
-    def busy(self):
-        """Un autre essai Python tourne-t-il sous ce compte ?"""
-        return "python" in self.run('powershell -NoProfile -Command "Get-Process python* | % ProcessName"')
+    def busy(self, port):
+        """Un autre essai Python tourne-t-il sous ce compte, ou le port est-il déjà pris ?"""
+        return ("python" in self.run('powershell -NoProfile -Command "Get-Process python* | % ProcessName"')
+                or f":{port} " in self.run("netstat -an -p TCP"))
 
     def remove(self):
-        for attempt in range(5):  # un processus en cours de sortie retient encore son dossier
+        for attempt in range(25):  # un processus en cours de sortie retient encore son dossier
             try:
                 self.run(f"rmdir /s /q {self.folder} && if exist {self.folder} exit 1")
                 return
@@ -790,7 +791,7 @@ def controller(args):
     second = SshMachine(args.distant, args.ssh_cle, args.ssh_hotes, args.python_distant,
                         f"{args.dossier_distant}\\{name}")
     try:
-        if second.busy():
+        if second.busy(args.port):
             raise SystemExit("un autre essai Python tourne sur le second PC, attendre sa fin")
         with tempfile.TemporaryDirectory(prefix="t093-", ignore_cleanup_errors=True) as temp:
             started = time.perf_counter()
@@ -831,7 +832,8 @@ def main():
         c.add_argument("--ssh-hotes", required=True, help="known_hosts où la clé du second PC est épinglée")
         c.add_argument("--python-distant", required=True)
         c.add_argument("--dossier-distant", required=True, help="dossier parent réservé à ce banc")
-        c.add_argument("--port", type=int, default=49393)
+        c.add_argument("--port", type=int, default=49381,
+                       help="port du second PC, celui que son propriétaire a ouvert pour le projet")
         if role == "repetition":
             c.add_argument("--rapport", type=Path, required=True)
     args = parser.parse_args()
