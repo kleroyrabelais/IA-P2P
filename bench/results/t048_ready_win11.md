@@ -1,6 +1,6 @@
 # T-048 : estimations de mise en service (T_ready), témoin Windows 11
 
-**Statut : exploratoire, PARTIEL.** Mesuré sur ce témoin Windows 11 en une seule session GPU, machine non au repos ; pas sur l'OS de référence, pas de recette (≥ 3 sessions sur machine calme). Une revue a requalifié les conclusions sur l'estimation B (section « Réanalyse après revue »). Deux sessions sont publiées. La première ne mesure que le CPU, le disque et le réseau loopback, car le GPU était alors pris par un autre banc. La seconde (2026-12-11, GPU libre au départ : 1,6 Gio pris par le bureau, aucun processus de calcul) refait cette passe CPU puis lance tous les essais GPU : init CUDA, copie H2D, warm-up, T_ready de bout en bout à froid, tiède et chaud, et le SLO de 60 s pour 10 Go. Le périmètre reste un témoin Windows 11 : l'OS de référence est Ubuntu LTS (ADR-0005). Le chemin mesuré est `bench/e2_cuda_qwen.load_stage`, c'est-à-dire safetensors en mmap puis `.to("cuda")` pageable tenseur par tenseur. Ce n'est pas le futur worker de T-037. Le téléchargement passe par un loopback bridé : ce n'est ni un LAN ni un WAN.
+**Statut : PARTIEL.** La recette Windows de trois sessions calmes est faite (section « Trois sessions sur machine calme »), celle d'Ubuntu reste à faire. Le texte qui suit décrit les sessions exploratoires du 11 décembre. Mesuré sur ce témoin Windows 11 en une seule session GPU, machine non au repos ; pas sur l'OS de référence, pas de recette (≥ 3 sessions sur machine calme). Une revue a requalifié les conclusions sur l'estimation B (section « Réanalyse après revue »). Deux sessions sont publiées. La première ne mesure que le CPU, le disque et le réseau loopback, car le GPU était alors pris par un autre banc. La seconde (2026-12-11, GPU libre au départ : 1,6 Gio pris par le bureau, aucun processus de calcul) refait cette passe CPU puis lance tous les essais GPU : init CUDA, copie H2D, warm-up, T_ready de bout en bout à froid, tiède et chaud, et le SLO de 60 s pour 10 Go. Le périmètre reste un témoin Windows 11 : l'OS de référence est Ubuntu LTS (ADR-0005). Le chemin mesuré est `bench/e2_cuda_qwen.load_stage`, c'est-à-dire safetensors en mmap puis `.to("cuda")` pageable tenseur par tenseur. Ce n'est pas le futur worker de T-037. Le téléchargement passe par un loopback bridé : ce n'est ni un LAN ni un WAN.
 
 Résultats bruts, produits par `bench/t048_time_to_ready.py` :
 
@@ -182,6 +182,31 @@ Revérification : composante SHA-256 +0,5 %. Constats :
 
 Avec ce débit-là, B reste conforme, et la composante chargement à froid devient presque exacte (−1,2 % et −1,5 %), car 1,72 Go/s sans GPU est proche des 1,57 Go/s observés avec GPU. Mais c'est **un seul** autre point. Les médianes froides CPU des sessions non publiées du même jour (4,73 / 10,56 / 4,58 s sur 9,95 Go, soit 2,10 / 0,94 / 2,17 Go/s ; JSON non conservés) donnent un débit qui sort de la plage à froid dans un cas sur trois : 0,94 Go/s, mesuré pendant que d'autres agents chargeaient la machine, ferait surestimer B au-delà de +25 %. **La validité d'un débit historique pris d'une session à l'autre n'est donc pas démontrée** ; la conclusion se limite au débit observé dans la même session, et à un seul contrôle inter-sessions favorable.
 
+## Trois sessions sur machine calme (18 décembre 2026)
+
+[Rapport](t048_sessions_win11.json), produit par `bench/t048_sessions.py`. Critères publiés avant la mesure (commit `10a5d1a`). Chaque session est estimée avec les débits de la **précédente**, la première avec ceux du 11 décembre. Le PC était calme avant et après chaque session : CPU sous 6 %, GPU sous 9 %. Aucun essai froid suspect.
+
+- **B** : débit du chargeur mesuré sans GPU.
+- **C** : débit réel de `load_stage` vers le GPU, même scénario et même plage.
+
+| Scénario | Mesuré, médiane par session (s) | B, pire écart total | B, chargement | C, pire écart total | C, chargement |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Tiède, 15,2 Go | 10,58 / 10,66 / 10,41 | -23,1 % | -44,9 % | +4,0 % | +6,1 % |
+| Tiède, 9,9 Go | 8,66 / 8,83 / 8,58 | -18,5 % | -44,6 % | +3,8 % | +8,0 % |
+| Tiède, 7,6 Go | 7,87 / 8,02 / 7,80 | -15,8 % | -45,1 % | +3,2 % | +8,5 % |
+| Froid, 9,9 Go | 11,82 / 12,05 / 11,69 | -18,0 % | -31,9 % | -1,9 % | -4,0 % |
+| Froid, 15,2 Go | 15,03 / 15,23 / 14,94 | -19,6 % | -30,1 % | -1,1 % | -0,9 % |
+| Froid avec SHA-256, 9,9 Go | 25,36 / 25,07 / 25,18 | -9,3 % | -44,2 % | -3,5 % | +2,4 % |
+
+Les écarts portent sur les médianes. Le verdict exige en plus que l'essai le plus rapide et le plus lent restent à ±25 %.
+
+- **C est conforme partout**, au total comme sur le chargement seul : l'accord ne vient pas d'erreurs qui se compensent. Le débit vieux de sept jours convenait encore.
+- **B n'est pas conforme.** Le chargement est sous-estimé de 24 à 45 % et un essai tiède de 15,2 Go sort de la tolérance. La conformité 39/39 du 11 décembre tenait en partie à une init surestimée, absente ici.
+- **SLO tenu** : 12,8 s au plus à froid pour 9,9 Go, 25,5 s avec la vérification SHA-256, pour 60 s autorisées.
+- **Recommandation** : l'orchestrateur doit enregistrer le débit réel de chaque chargement par nœud, état de cache et plage, et non un débit de disque ou de chargeur sans GPU.
+
+Limites : trois processus neufs successifs, sans redémarrage et le même jour. C suppose un historique pour la même plage, et n'est pas testée sur une plage jamais chargée. L'init reste calibrée au début de chaque session. Cinq essais tièdes et trois froids par scénario. La charge est relevée avant et après, pas pendant. Téléchargements non rejoués. Avast restait actif.
+
 ## Non évalué (motifs)
 
 - SSD SATA : absent de l'hôte.
@@ -190,6 +215,4 @@ Avec ce débit-là, B reste conforme, et la composante chargement à froid devie
 - LAN réel, seeding depuis un pair (§6.5.5) : second hôte (T-038). WAN : T-047.
 - Ubuntu LTS (ADR-0005), affichage client et annulation (§6.5.6), chemin du worker intégré (T-037).
 - Toute autre carte que la RTX 5090, et tout autre hôte.
-- Machine au repos sur plusieurs sessions (une seule session GPU complète publiée).
-- Estimation B avec un débit historique sur plusieurs sessions (un seul contrôle inter-sessions, a posteriori).
 - Init calibrée près de chaque essai (la calibration publiée : 2 runs en début de session).
