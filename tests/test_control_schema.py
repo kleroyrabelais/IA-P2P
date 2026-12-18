@@ -1,5 +1,6 @@
 """T-318. Schéma v1 publié, tailles bornées et champs obligatoires."""
 import json
+from contextlib import closing
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -42,8 +43,8 @@ def refused(code, fn):
 
 
 def verify(frame, operation):
-    return ControlVerifier(NETWORK, RECIPIENT).verify(
-        frame, PEER, body=arguments(operation).get("body", b""), now=NOW)
+    with closing(ControlVerifier(NETWORK, RECIPIENT)) as verifier:
+        return verifier.verify(frame, PEER, body=arguments(operation).get("body", b""), now=NOW)
 
 
 def encode(data):
@@ -139,8 +140,8 @@ def test_frame_is_bound_to_signature_peer_network_recipient_and_body():
              (NETWORK, RECIPIENT, frame, PEER, b"[]"),
              (NETWORK, RECIPIENT, encode(dict(data, idempotency_key="id-2")), PEER, body)]
     for network, recipient, sent, peer, content in cases:
-        refused(ErrorCode.E_UNTRUSTED, lambda: ControlVerifier(network, recipient).verify(
-            sent, peer, body=content, now=NOW))
+        with closing(ControlVerifier(network, recipient)) as verifier:
+            refused(ErrorCode.E_UNTRUSTED, lambda: verifier.verify(sent, peer, body=content, now=NOW))
 
 
 def test_only_canonical_json_is_accepted():

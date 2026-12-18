@@ -1,0 +1,7 @@
+{
+  "first": "OK",
+  "replay_after_reopen": "E_UNTRUSTED",
+  "expired": "E_UNTRUSTED",
+  "unknown_version": "E_VERSION",
+  "fresh": "OK"
+}

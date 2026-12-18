@@ -1,8 +1,8 @@
 """T-066 — Enveloppe détachée de requête §8.8. Voir ADR-0019."""
 import hashlib
-import heapq
 import json
 import secrets
+import sqlite3
 import threading
 import time
 
@@ -16,6 +16,7 @@ DOMAIN = b"p2pinfer/control/v1\0"
 MAX_FRAME = 4096
 MAX_BODY = 65536
 MAX_TTL = 60
+CLOCK_SKEW = 5
 POST = ("createSession", "announceCapabilities", "submitReceipt")
 SESSION = ("getSession", "cancelSession")
 READ = ("listModels", "getNetworkHealth")
@@ -102,15 +103,56 @@ def sign_control(identity: Ed25519PrivateKey, network: bytes, recipient: bytes,
 class ControlVerifier:
     """Une instance par réseau et destinataire, partagée entre connexions."""
 
-    def __init__(self, network: bytes, recipient: bytes, *, capacity=4096):
+    def __init__(self, network: bytes, recipient: bytes, *, capacity=4096, database=":memory:"):
         self.network = _hex(network)
         self.recipient = _hex(recipient)
-        _require(type(capacity) is int and capacity > 0)
+        _require(type(capacity) is int and 1 <= capacity <= 65536)
         self._capacity = capacity
-        self._seen = set()
-        self._expiry = []
         self._lock = threading.Lock()
-        self._last = 0
+        self._db = sqlite3.connect(database, check_same_thread=False)
+        try:
+            with self._db as db:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("CREATE TABLE IF NOT EXISTS control_clock "
+                           "(id INTEGER PRIMARY KEY, network TEXT, recipient TEXT, high INTEGER)")
+                db.execute("INSERT OR IGNORE INTO control_clock VALUES(1,?,?,0)",
+                           (self.network, self.recipient))
+                _require(db.execute("SELECT network, recipient FROM control_clock WHERE id=1")
+                         .fetchone() == (self.network, self.recipient), ErrorCode.E_UNTRUSTED)
+                db.execute("CREATE TABLE IF NOT EXISTS control_seen "
+                           "(peer BLOB, nonce TEXT, expiry INTEGER, PRIMARY KEY(peer, nonce))")
+                db.execute("CREATE INDEX IF NOT EXISTS control_expiry ON control_seen(expiry)")
+        except Exception:
+            self._db.close()
+            raise
+
+    def close(self):
+        with self._lock:
+            self._db.close()
+
+    def _record(self, data, peer, now):
+        with self._lock, self._db as db:
+            db.execute("BEGIN IMMEDIATE")
+            current = int(time.time()) if now is None else now
+            high, = db.execute("SELECT high FROM control_clock WHERE id=1").fetchone()
+            _require(type(current) is int and current >= 0 and current + CLOCK_SKEW >= high
+                     and data["issued_at"] <= current + CLOCK_SKEW
+                     and max(current, high) < data["expires_at"], ErrorCode.E_UNTRUSTED)
+            current = max(high, current)
+            db.execute("DELETE FROM control_seen WHERE expiry<=?", (current,))
+            key = peer, data["nonce"]
+            _require(not db.execute("SELECT 1 FROM control_seen WHERE peer=? AND nonce=?",
+                                    key).fetchone(), ErrorCode.E_UNTRUSTED)
+            total, = db.execute("SELECT count(*) FROM control_seen").fetchone()
+            count, = db.execute("SELECT count(*) FROM control_seen WHERE peer=?", (peer,)).fetchone()
+            limit = self._capacity
+            per_peer = max(1, limit // 4)
+            if data["operation"] != "cancelSession":
+                limit -= limit // 8
+                per_peer -= max(1, per_peer // 8) if per_peer > 1 else 0
+            _require(total < limit and count < per_peer, ErrorCode.E_BACKPRESSURE)
+            db.execute("INSERT INTO control_seen VALUES(?,?,?)", (*key, data["expires_at"]))
+            db.execute("UPDATE control_clock SET high=? WHERE id=1", (current,))
 
     def verify(self, frame: bytes, peer: bytes, *, body=b"", now=None) -> dict:
         """peer provient du canal authentifié et autorisé, jamais de la trame."""
@@ -132,16 +174,8 @@ class ControlVerifier:
         except InvalidSignature:
             raise ProtocolError(ErrorCode.E_UNTRUSTED) from None
 
-        key = (peer, data["nonce"])
-        with self._lock:
-            current = int(time.time()) if now is None else now
-            _require(type(current) is int and current >= self._last
-                     and data["issued_at"] <= current < data["expires_at"], ErrorCode.E_UNTRUSTED)
-            self._last = current
-            while self._expiry and self._expiry[0][0] <= current:
-                self._seen.remove(heapq.heappop(self._expiry)[1])
-            _require(key not in self._seen, ErrorCode.E_UNTRUSTED)
-            _require(len(self._seen) < self._capacity, ErrorCode.E_BACKPRESSURE)
-            self._seen.add(key)
-            heapq.heappush(self._expiry, (data["expires_at"], key))
+        try:
+            self._record(data, peer, now)
+        except sqlite3.Error:
+            raise ProtocolError(ErrorCode.E_INTERNAL, "état de rejeu inaccessible") from None
         return data
