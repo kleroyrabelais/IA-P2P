@@ -107,7 +107,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-068 | M | WP0 | Automatiser les 16 cas E3 de RTT, pertes et débit, vérifier le modèle sur des mesures indépendantes | §17.2 | FAIT — Opus 5.5. [Rapport](e3-simule.md), [mesures](../bench/results/t068_e3_m1_netem.json) : M1 signé, deux étages CUDA sur une RTX 5090, lien Noise à travers `netem` (WSL2). 16 cas sur 16 à ± 20 %, écart maximal 6,1 %, tokens identiques ; prévision figée sur le lien nu, sans ajustement. Le surcoût ≤ 1 ms par saut sur LAN reste à T-039 |
 | T-069 | H | WP6 | Gérer invitation, rotation et révocation des identités du réseau privé, tester une reconnexion après révocation | §7 | À FAIRE · Lots T-322, T-323 |
 | T-070 | H | WP6 | Sélectionner chemin direct ou relais authentifié avec temporisation et repli explicite entre NAT | §7 | À FAIRE · Lots T-324, T-325 |
-| T-071 | H | WP6 | Réguler les flux concurrents sous saturation, mesurer RTT en charge et équité par session | §7 | À FAIRE · Lots T-326, T-327 |
+| T-071 | H | WP6 | Réguler les flux concurrents sous saturation, mesurer RTT en charge et équité par session | §7 | EN COURS (Codex) · Lots T-326, T-327 |
 | T-072 | H | WP7 | Calibrer hors ligne les canaux par révision, séparer corpus de calibration et de contrôle, versionner le profil signé | §9.8 | À FAIRE · Lots T-328, T-329, T-330, T-331 |
 | T-073 | H | WP3 | Négocier le codec de Prefill validé, vérifier l’accord des deux pairs et le refus des modes inconnus | §7 | À FAIRE · Lots T-332, T-333 |
 | T-074 | H | WP5 | Brancher la sélection de route sur plans et baux réels, comparer coût prévu et observé sans migration en plein token | §8.2 | À FAIRE · Lots T-334, T-335 |
@@ -117,7 +117,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-078 | H | WP7 | Implémenter l’option D sur client qualifié, vérifier tête, tirage et coût face à A | §9.5 | À FAIRE · Lots T-342, T-343 |
 | T-079 | H | WP7 | Vérifier les propositions spéculatives simples et tronquer le KV de tous les étages après rejet | §9.9 | À FAIRE · Lots T-344, T-345 |
 | T-080 | H | WP5 | Distinguer santé du lien, agent et tâche par historique, rejouer pertes et faux positifs | §11.1 | FAIT (Codex) — API locale HealthDetector et [simulation reproductible](sante.md), tests de seuils et de récupération. Intégration T-081 · Lots T-346, T-347 |
-| T-081 | H | WP5 | Raccorder détection, miroir et journal au superviseur avec budget et drainage, tester pannes simultanées | §11.3 | À FAIRE · Lots T-348, T-349 |
+| T-081 | H | WP5 | Raccorder détection, miroir et journal au superviseur avec budget et drainage, tester pannes simultanées | §11.3 | EN COURS (Codex) · Lots T-348, T-349 |
 | T-082 | H | WP9 | Émettre des reçus signés idempotents, vérifier doublons et litiges sans conserver le contenu | §13 | À FAIRE · Lots T-350, T-351 |
 | T-083 | M | WP0 | Simuler abus de crédits, équité et coût de réplication avant activation privée | §13 | FAIT — Opus 5.5. [Simulation](simulation-credits.md), [résultats](../bench/results/t083_credits.json). Décision proposée : crédits désactivés. La politique candidate annule le gain des cinq attaques tant que les audits fonctionnent ; audits contournés, aucun plafond testé ne suffit. Seuils proposés par la simulation, à valider. Aucun reçu réel (T-082) |
 | T-084 | H | WP9 | Mesurer E8 par profondeur sur données autorisées, proposer limites de placement et tester leur application | §12 | À FAIRE · Lots T-352, T-353 |
@@ -170,8 +170,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-323 | L | WP6 | Ajouter la matrice de reconnexion avec ancien certificat et invitation consommée | T-069 · §7 | À FAIRE — T-322 |
 | T-324 | M | WP6 | Instrumenter délai de connexion, chemin retenu et motif de repli sans exposer les adresses | T-070 · §7 | À FAIRE — T-069 |
 | T-325 | L | WP6 | Tester relais indisponible, délai direct dépassé et refus d’identité sans repli | T-070 · §7 | À FAIRE — T-324 |
-| T-326 | M | WP6 | Rejouer la saturation entre sessions et relever débit par flux et hausse du RTT | T-071 · §7 | À FAIRE — T-068 |
-| T-327 | L | WP6 | Vérifier les unités, les flux inactifs et les mesures manquantes | T-071 · §7 | À FAIRE — T-326 |
+| T-326 | M | WP6 | Rejouer la saturation entre sessions et relever débit par flux et hausse du RTT | T-071 · §7 | EN COURS (Codex) — T-068 |
+| T-327 | L | WP6 | Vérifier les unités, les flux inactifs et les mesures manquantes | T-071 · §7 | EN COURS (Codex) — T-326 |
 | T-328 | M | WP7 | Construire le banc de calibration par modèle, frontière et révision avec jeux disjoints | T-072 · §9.8 | À FAIRE — T-058 et corpus autorisé |
 | T-329 | L | WP7 | Tester le rejet des corpus qui se recouvrent et des profils d’une autre révision | T-072 · §9.8 | À FAIRE — T-328 |
 | T-330 | M | WP7 | Automatiser le calcul KL et perplexité par profil avec seuils fixés avant contrôle | T-072 · §9.8 | À FAIRE — T-328 |
@@ -192,8 +192,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-345 | L | WP7 | Contrôler la longueur KV de chaque étage après rejet total et partiel | T-079 · §9.9 | À FAIRE — T-344 |
 | T-346 | M | WP5 | Créer des scénarios déterministes de perte, retard et retour à la normale par signal | T-080 · §11.1 | FAIT (Codex) — Horloge simulée |
 | T-347 | L | WP5 | Vérifier les limites temporelles et la séparation des verdicts de santé | T-080 · §11.1 | FAIT (Codex) — T-346 |
-| T-348 | M | WP5 | Injecter perte, réponse tardive et départ planifié dans le superviseur | T-081 · §11.3 | À FAIRE — T-043, T-060 et T-080 |
-| T-349 | L | WP5 | Contrôler le gagnant unique et les destinataires des annulations | T-081 · §11.3 | À FAIRE — T-348 |
+| T-348 | M | WP5 | Injecter perte, réponse tardive et départ planifié dans le superviseur | T-081 · §11.3 | EN COURS (Codex) — T-043, T-060 et T-080 |
+| T-349 | L | WP5 | Contrôler le gagnant unique et les destinataires des annulations | T-081 · §11.3 | EN COURS (Codex) — T-348 |
 | T-350 | M | WP9 | Brancher le stockage idempotent et exporter un relevé de contestation expurgé | T-082 · §13 | À FAIRE — Format de reçu validé |
 | T-351 | L | WP9 | Tester doublon exact, conflit de montant et reçu expiré | T-082 · §13 | À FAIRE — T-350 |
 | T-352 | M | WP9 | Produire les courbes agrégées par profondeur et profil de confiance sur le banc E8 | T-084 · §12 | À FAIRE — Corpus autorisé et protocole approuvé |
