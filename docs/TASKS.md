@@ -129,7 +129,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-090 | H | WP7 | Comparer paliers et formats KV sur coût et qualité, tester effacement après éviction ou incident | §10 | À FAIRE · Lots T-360, T-361 |
 | T-091 | H | WP7 | Évaluer spéculation en arbre après la variante simple, borner branches et vérifier distribution et rollback | §9.9 | À FAIRE · Lots T-362, T-363 |
 | T-092 | H | WP9 | Évaluer exécution de confiance, validation d’attestation, expiration et coût, refuser toute promesse non vérifiée | §12 | À FAIRE · Lots T-364, T-365 |
-| T-093 | M | WP0 | Répéter une mise en service privée, seuils d’arrêt et restauration sur un lot pilote | §15 | EN COURS (Opus 5.5) |
+| T-093 | M | WP0 | Répéter une mise en service privée, seuils d’arrêt et restauration sur un lot pilote | §15 | FAIT — Opus 5.5. [Répétition sur deux PC](lot-pilote.md), modèle CPU de développement, ni mise en service réelle ni recette MVP. Seuils figés avant les régressions (`bench/t093_objectifs.json`). Latence arrêtée à la 6e requête, sortie fausse à la 4e, contrôle sans arrêt. Version autorisée restaurée en 14,0 s et 13,7 s, ITL médian 0,98 et 0,99 fois l’initial. Versions non autorisées ou altérées refusées sur les deux PC. Un seul passage. `src/` inchangé |
 | T-094 | M | WP9 | Répéter retrait de version et de nœud, révocation, purge et contrôle des résidus | §15 | À FAIRE |
 | T-095 | M | WP0 | Découper les tâches H ouvertes en livrables M et L avec dépendances et critères de clôture | §17 | FAIT (Codex) |
 

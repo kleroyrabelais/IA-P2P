@@ -1,0 +1,269 @@
+{
+  "task": "T-093",
+  "scope": "répétition de procédure, deux PC Windows, modèle CPU de développement ; ni mise en service réelle, ni recette MVP",
+  "date": "2026-12-18",
+  "torch": "2.15.0+cpu",
+  "revision_code": "6647819504d8ffab4ed3ba1d8465b37e3e660009",
+  "commit_banc": "f72db170b88ca81368210ed63312663cee5eb85e",
+  "commit_seuils": "d11d751856006cc54c5d77d56be63f4213a47b13",
+  "seuils": {
+    "itl_p95_ms": 22.1,
+    "ttft_p95_ms": 73.9
+  },
+  "versions": {
+    "autorisee": "0083f8243e699224ad7e4474b9dd09bae23980feba19650471ee6d21388069cd",
+    "controle": "04ef1369f766c23770f6ab997ccafe06cc0d8f4c0767039fc892ddc519270459",
+    "latence": "744c89a7caea46323e51bb121655dc56efc5e74c27886a986269ad262537dcfc",
+    "fonction": "1dcde0b7671485c9ddc1d8e23af488d2edf639c0d25aafd27b837990dc9326b8"
+  },
+  "etapes": [
+    {
+      "etape": "reference",
+      "version": "autorisee",
+      "arret": [],
+      "appairage_compare": true,
+      "empreintes_verifiees": 2,
+      "demarrage_s": 12.54,
+      "indicateurs": {
+        "requetes": 16,
+        "conformes": 16,
+        "differentes": 0,
+        "erreurs": 0,
+        "ttft_ms": {
+          "n": 15,
+          "p50": 18.47,
+          "p95": 28.69
+        },
+        "itl_ms": {
+          "n": 345,
+          "p50": 10.79,
+          "p95": 13.7
+        },
+        "kv_sessions": 0,
+        "kv_octets": 0,
+        "alertes": []
+      }
+    },
+    {
+      "etape": "candidate",
+      "version": "controle",
+      "arret": [],
+      "appairage_compare": true,
+      "empreintes_verifiees": 2,
+      "demarrage_s": 12.37,
+      "version_precedente_arretee": true,
+      "indicateurs": {
+        "requetes": 16,
+        "conformes": 16,
+        "differentes": 0,
+        "erreurs": 0,
+        "ttft_ms": {
+          "n": 15,
+          "p50": 17.72,
+          "p95": 22.81
+        },
+        "itl_ms": {
+          "n": 345,
+          "p50": 10.53,
+          "p95": 13.35
+        },
+        "kv_sessions": 0,
+        "kv_octets": 0,
+        "alertes": []
+      }
+    },
+    {
+      "etape": "candidate",
+      "version": "latence",
+      "arret": [
+        "itl_over_budget"
+      ],
+      "appairage_compare": true,
+      "empreintes_verifiees": 2,
+      "demarrage_s": 12.53,
+      "version_precedente_arretee": true,
+      "indicateurs": {
+        "requetes": 6,
+        "conformes": 6,
+        "differentes": 0,
+        "erreurs": 0,
+        "ttft_ms": {
+          "n": 5,
+          "p50": 64.56,
+          "p95": 70.35
+        },
+        "itl_ms": {
+          "n": 115,
+          "p50": 53.19,
+          "p95": 61.27
+        },
+        "kv_sessions": 0,
+        "kv_octets": 0,
+        "alertes": [
+          "itl_over_budget"
+        ]
+      },
+      "arret_complet": true
+    },
+    {
+      "etape": "restauration",
+      "version": "autorisee",
+      "apres": "latence",
+      "arret": [],
+      "controle_conforme": true,
+      "appairage_compare": true,
+      "empreintes_verifiees": 2,
+      "demarrage_s": 12.45,
+      "decision_a_arret_s": 1.19,
+      "arret_a_reprise_s": 12.77,
+      "interruption_s": 13.96,
+      "indicateurs": {
+        "requetes": 16,
+        "conformes": 16,
+        "differentes": 0,
+        "erreurs": 0,
+        "ttft_ms": {
+          "n": 15,
+          "p50": 19.0,
+          "p95": 22.65
+        },
+        "itl_ms": {
+          "n": 345,
+          "p50": 10.6,
+          "p95": 13.53
+        },
+        "kv_sessions": 0,
+        "kv_octets": 0,
+        "alertes": []
+      },
+      "rapport_apres_avant": {
+        "ttft_ms": {
+          "p50": 1.03,
+          "p95": 0.79
+        },
+        "itl_ms": {
+          "p50": 0.98,
+          "p95": 0.99
+        }
+      }
+    },
+    {
+      "etape": "candidate",
+      "version": "fonction",
+      "arret": [
+        "sorties_differentes"
+      ],
+      "appairage_compare": true,
+      "empreintes_verifiees": 2,
+      "demarrage_s": 12.34,
+      "version_precedente_arretee": true,
+      "indicateurs": {
+        "requetes": 4,
+        "conformes": 3,
+        "differentes": 1,
+        "erreurs": 0,
+        "ttft_ms": {
+          "n": 3,
+          "p50": 22.94,
+          "p95": 36.46
+        },
+        "itl_ms": {
+          "n": 69,
+          "p50": 11.92,
+          "p95": 14.22
+        },
+        "kv_sessions": 0,
+        "kv_octets": 0,
+        "alertes": []
+      },
+      "arret_complet": true
+    },
+    {
+      "etape": "restauration",
+      "version": "autorisee",
+      "apres": "fonction",
+      "arret": [],
+      "controle_conforme": true,
+      "appairage_compare": true,
+      "empreintes_verifiees": 2,
+      "demarrage_s": 12.56,
+      "decision_a_arret_s": 0.78,
+      "arret_a_reprise_s": 12.88,
+      "interruption_s": 13.66,
+      "indicateurs": {
+        "requetes": 16,
+        "conformes": 16,
+        "differentes": 0,
+        "erreurs": 0,
+        "ttft_ms": {
+          "n": 15,
+          "p50": 17.97,
+          "p95": 24.44
+        },
+        "itl_ms": {
+          "n": 345,
+          "p50": 10.68,
+          "p95": 13.74
+        },
+        "kv_sessions": 0,
+        "kv_octets": 0,
+        "alertes": []
+      },
+      "rapport_apres_avant": {
+        "ttft_ms": {
+          "p50": 0.97,
+          "p95": 0.85
+        },
+        "itl_ms": {
+          "p50": 0.99,
+          "p95": 1.0
+        }
+      }
+    }
+  ],
+  "refus": {
+    "candidate": [
+      "version altérée ou non autorisée pour cet usage",
+      "version altérée ou non autorisée pour cet usage"
+    ],
+    "fichier_modifie": [
+      "version altérée ou non autorisée pour cet usage",
+      "version altérée ou non autorisée pour cet usage"
+    ],
+    "fichier_ajoute": [
+      "version altérée ou non autorisée pour cet usage",
+      "version altérée ou non autorisée pour cet usage"
+    ],
+    "registre_d_une_autre_cle": [
+      "registre invalide ou signature non reconnue",
+      "registre invalide ou signature non reconnue"
+    ],
+    "registre_ancien_rejoue": [
+      "registre plus ancien que le dernier accepté",
+      "registre plus ancien que le dernier accepté"
+    ],
+    "temoin_autorisee": [
+      null,
+      null
+    ]
+  },
+  "service_apres_refus": {
+    "conforme": true,
+    "kv_sessions": 0,
+    "kv_octets": 0
+  },
+  "arret_final_complet": true,
+  "controles": {
+    "reference_sous_les_seuils": true,
+    "controle_sans_arret": true,
+    "regressions_arretees_par_les_seuils": true,
+    "arrets_complets_kv_zero": true,
+    "restaurations_conformes": true,
+    "empreintes_comparees": true,
+    "refus_sur_les_deux_machines": true,
+    "temoin_accepte": true,
+    "service_intact_apres_refus": true
+  },
+  "repetition_reussie": true,
+  "duree_s": 134.7
+}
