@@ -105,7 +105,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-066 | H | WP5 | Spécifier les messages de contrôle signés, versionnés et bornés, tester expiration et rejeu | §8.8 | EN COURS (Codex) · Lots T-318, T-319 |
 | T-067 | H | WP5 | Relier les baux distants au démarrage transactionnel des workers, simuler rupture avant et après validation | §8.7 | À FAIRE · Lots T-320, T-321 |
 | T-068 | M | WP0 | Automatiser les 16 cas E3 de RTT, pertes et débit, vérifier le modèle sur des mesures indépendantes | §17.2 | FAIT — Opus 5.5. [Rapport](e3-simule.md), [mesures](../bench/results/t068_e3_m1_netem.json) : M1 signé, deux étages CUDA sur une RTX 5090, lien Noise à travers `netem` (WSL2). 16 cas sur 16 à ± 20 %, écart maximal 6,1 %, tokens identiques ; prévision figée sur le lien nu, sans ajustement. Le surcoût ≤ 1 ms par saut sur LAN reste à T-039 |
-| T-069 | H | WP6 | Gérer invitation, rotation et révocation des identités du réseau privé, tester une reconnexion après révocation | §7 | EN COURS (Codex) · Lots T-322, T-323 |
+| T-069 | H | WP6 | Gérer invitation, rotation et révocation des identités du réseau privé, tester une reconnexion après révocation | §7 | FAIT (Codex) — API Authority.renew et [reconnexion LAN](adr/0020-adhesion-privee.md) après rotation et révocation, autorité hors ligne · Lots T-322, T-323 |
 | T-070 | H | WP6 | Sélectionner chemin direct ou relais authentifié avec temporisation et repli explicite entre NAT | §7 | À FAIRE · Lots T-324, T-325 |
 | T-071 | H | WP6 | Réguler les flux concurrents sous saturation, mesurer RTT en charge et équité par session | §7 | FAIT (Codex) — API FairPacer et [banc LAN](regulation.md) sur deux PC, trois flux à 20 Mbit/s au total, Jain médian ≥ 0,99997 dans les deux sens · Lots T-326, T-327 |
 | T-072 | H | WP7 | Calibrer hors ligne les canaux par révision, séparer corpus de calibration et de contrôle, versionner le profil signé | §9.8 | À FAIRE · Lots T-328, T-329, T-330, T-331 |
@@ -167,7 +167,7 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-320 | M | WP5 | Simuler les arrêts du coordinateur à chaque transition des baux distants | T-067 · §8.7 | À FAIRE — T-066 |
 | T-321 | L | WP5 | Vérifier qu’il ne reste ni bail orphelin ni double réservation après relance | T-067 · §8.7 | À FAIRE — T-320 |
 | T-322 | M | WP6 | Implémenter les commandes locales d’invitation, rotation et révocation avec état persistant | T-069 · §7 | FAIT (Opus 5.5, reprise de Codex) — `py -m scripts.membership` : init, invite, redeem, rotate, revoke, refresh, export, état SQLite. Nouvelle API partagée `p2pinfer.membership`, `tests/test_membership.py`. [Contrat proposé](adr/0020-adhesion-privee.md) ; renouvellement à clés constantes et recette sur deux PC restent à T-069 |
-| T-323 | L | WP6 | Ajouter la matrice de reconnexion avec ancien certificat et invitation consommée | T-069 · §7 | EN COURS (Codex) — T-322 |
+| T-323 | L | WP6 | Ajouter la matrice de reconnexion avec ancien certificat et invitation consommée | T-069 · §7 | FAIT (Codex) — T-322 |
 | T-324 | M | WP6 | Instrumenter délai de connexion, chemin retenu et motif de repli sans exposer les adresses | T-070 · §7 | À FAIRE — T-069 |
 | T-325 | L | WP6 | Tester relais indisponible, délai direct dépassé et refus d’identité sans repli | T-070 · §7 | À FAIRE — T-324 |
 | T-326 | M | WP6 | Rejouer la saturation entre sessions et relever débit par flux et hausse du RTT | T-071 · §7 | FAIT (Codex) — T-068 |

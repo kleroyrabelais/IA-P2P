@@ -1,0 +1,8 @@
+{
+  "invitation_reuse": "E_UNTRUSTED",
+  "original": "authenticated",
+  "old_after_rotation": "E_UNTRUSTED",
+  "replacement": "authenticated",
+  "replacement_after_revocation": "E_UNTRUSTED",
+  "generations": 3
+}

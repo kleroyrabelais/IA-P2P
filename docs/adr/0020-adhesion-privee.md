@@ -1,6 +1,6 @@
 # ADR-0020 — Autorité d'adhésion locale (T-069, T-322)
 
-Statut : **proposée**. Cette fiche décrit le code présent. Le responsable de T-069 valide le contrat.
+Décision expérimentale pour réseau privé à autorité locale.
 
 ## Contrat décrit par le code
 
@@ -14,6 +14,7 @@ py -m scripts.membership DOSSIER rotate ancien.id nouveau.id nouveau.transport n
 py -m scripts.membership DOSSIER revoke pair.id
 py -m scripts.membership DOSSIER refresh revocations.bin
 py -m scripts.membership DOSSIER export pair.id pair.cert
+py -m scripts.membership DOSSIER renew pair.id nouvelle-sortie.cert
 ```
 
 - Les fichiers `.id` et `.transport` contiennent les clés publiques brutes de 32 octets.
@@ -24,7 +25,29 @@ py -m scripts.membership DOSSIER export pair.id pair.cert
 - Une identité révoquée quitte la liste un jour après l'échéance de son certificat, déjà refusé par `Route`. Le plafond de 4 096 porte donc sur les certificats révoqués récents.
 - `export` redonne le certificat d'un membre actif si son écriture a échoué.
 
-## À trancher dans T-069
+## Renouvellement et restauration
 
-- Les certificats durent 7 jours et il n'existe pas de renouvellement à clés constantes, alors que le CDC prévoit un renouvellement automatique. Aujourd'hui, un membre doit changer ses deux clés chaque semaine.
-- La distribution des listes, la restauration d'une ancienne sauvegarde de la base et la reconnexion sur deux PC restent à vérifier.
+`renew` réémet à clés constantes dans les dernières 24 heures des sept jours,
+rend le certificat courant avant cette fenêtre et refuse toute résurrection après
+expiration ou révocation. L'autorité hors ligne doit être sollicitée pendant la fenêtre.
+Il n'y a pas de tâche de fond qui déverrouille le PEM ou diffuse le certificat.
+Les deux extrémités doivent épingler la même paire de certificats pour Noise.
+Après restauration de sauvegarde, ne reprendre qu'avec une base à jour vérifiée
+contre un état indépendant. Le plancher de génération refuse une liste ancienne
+mais ne protège pas du retour simultané de la base et de son plancher.
+
+## Reconnexion sur deux PC Windows
+
+Lancer `py -m bench.t069_lan ryzen IP_PRINCIPAL`, puis sur le principal
+`py -m bench.t069_lan principal IP_RYZEN --report resultat.json`.
+Comparer les huit groupes comme dans l'ADR-0017. Le canal initial distribue
+uniquement des clés publiques, certificats et listes. L'autorité temporaire du
+Ryzen consomme l'invitation localement et refuse une seconde consommation.
+Elle rouvre la base avant chaque tentative. Le client conserve délibérément sa
+liste précédente pour chaque essai négatif. Le serveur vérifie la dernière
+génération avant la négociation et confirme le verdict sur le canal initial.
+
+[Résultat des quatre connexions TCP](../../bench/results/t069_lan_windows.json).
+Les deux identités ont échangé une sonde chiffrée lorsqu'elles étaient valides.
+L'ancienne après rotation et la nouvelle après révocation ont reçu un refus
+local au serveur `E_UNTRUSTED`. Ce test ne déploie ni service permanent ni gossip.

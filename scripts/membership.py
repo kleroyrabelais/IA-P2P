@@ -40,6 +40,8 @@ def perform(authority, args):
         return authority.redeem(read(args.invitation, 32))
     if args.action == "export":
         return authority.certificate(read(args.identity, 32))
+    if args.action == "renew":
+        return authority.renew(read(args.identity, 32))
     return authority.snapshot(refresh=True)[2]
 
 
@@ -68,11 +70,11 @@ def run(argv=None):
     parser.add_argument("folder", type=Path)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("init")
-    for action in ("invite", "rotate", "redeem", "revoke", "refresh", "export"):
+    for action in ("invite", "rotate", "redeem", "revoke", "refresh", "export", "renew"):
         command = actions.add_parser(action)
         if action in ("rotate", "revoke"):
             command.add_argument("old", type=Path)
-        if action in ("invite", "rotate", "export"):
+        if action in ("invite", "rotate", "export", "renew"):
             command.add_argument("identity", type=Path)
         if action in ("invite", "rotate"):
             command.add_argument("transport", type=Path)

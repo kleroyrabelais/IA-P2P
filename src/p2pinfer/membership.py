@@ -109,6 +109,22 @@ class Authority:
             require(row is not None)
             return row[0]
 
+    def renew(self, peer):
+        """Réémettre dans les 24 dernières heures, sans réactiver une identité échue."""
+        with self._transaction() as db:
+            row = db.execute("SELECT transport,role,expires,certificate FROM members "
+                             "WHERE peer=? AND revoked=0", (key(peer),)).fetchone()
+            now = int(time.time())
+            require(row is not None and now < row[2])
+            transport, role, expires, cert = row
+            if expires - now > DAY:
+                return cert
+            network, = db.execute("SELECT network FROM state").fetchone()
+            cert = issue(self.signer, network, peer, transport, role, now, now+7*DAY)
+            db.execute("UPDATE members SET certificate=?, expires=? WHERE peer=?",
+                       (cert, now+7*DAY, peer))
+            return cert
+
     def _retire(self, db, peer):
         row = db.execute("SELECT role FROM members WHERE peer=? AND revoked=0", (key(peer),)).fetchone()
         require(row is not None)
