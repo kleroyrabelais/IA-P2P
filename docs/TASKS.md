@@ -101,7 +101,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-062 | H | WP2 | Comparer graphes CUDA et eager sur logits M1 à plusieurs coupures, annulation et libération avant choix du profil E1 | §9.7 | À FAIRE · Lots T-312, T-313 |
 | T-063 | M | WP0 | Agréger les douze preuves MVP par profil, refuser une preuve absente ou issue du mauvais matériel | §16.5 | FAIT — Opus 5.5. `bench/t063_mvp.py` lit les rapports et rejoue les tests. Sont refusés : rapport absent, mauvais modèle, mauvais réseau, trop peu d’hôtes, verdict contradictoire, manifestes ou classes numériques mélangés. [Dossier](recette-mvp.md) : MVP « non évalué ». Sans preuve à ce jour : `5.preparation`, `6.trafic_temperature`, `7.latence` et `7.volume_memoire` sur M1, `7.mise_en_service`, `10.isolation`, `10.rpc`, la tokenisation du manifeste, M1-LAN et M2. Les prochaines recettes ajoutent un bloc `mvp` (format dans `declared`) |
 | T-064 | H | WP4 | Isoler le worker par OS, tester les refus de fichiers hors cache et de sockets non autorisées | §5.5 | À FAIRE · Lots T-314, T-315 |
-| T-065 | H | WP4 | Ajouter quotas de trafic et garde thermique avec refus explicite et test de récupération | §5.5 | À FAIRE · Lots T-316, T-317 |
+| T-065 | H | WP4 | Ajouter quotas de trafic et garde thermique avec refus explicite et test de récupération | §5.5 | EN COURS (Codex) · Lots T-316, T-317 |
 | T-066 | H | WP5 | Spécifier les messages de contrôle signés, versionnés et bornés, tester expiration et rejeu | §8.8 | FAIT (Codex) — API ControlVerifier persistante et [contrat v1](adr/0019-controle-signe.md), rejeu après réouverture et expiration refusés sur LAN · Lots T-318, T-319 |
 | T-067 | H | WP5 | Relier les baux distants au démarrage transactionnel des workers, simuler rupture avant et après validation | §8.7 | FAIT (Codex) — API WorkerSlot, [cinq coupures et réadmission sur le Ryzen](baux-distants.md), CPU, aucun bail ou processus résiduel · Lots T-320, T-321 |
 | T-068 | M | WP0 | Automatiser les 16 cas E3 de RTT, pertes et débit, vérifier le modèle sur des mesures indépendantes | §17.2 | FAIT — Opus 5.5. [Rapport](e3-simule.md), [mesures](../bench/results/t068_e3_m1_netem.json) : M1 signé, deux étages CUDA sur une RTX 5090, lien Noise à travers `netem` (WSL2). 16 cas sur 16 à ± 20 %, écart maximal 6,1 %, tokens identiques ; prévision figée sur le lien nu, sans ajustement. Le surcoût ≤ 1 ms par saut sur LAN reste à T-039 |
@@ -110,7 +110,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-071 | H | WP6 | Réguler les flux concurrents sous saturation, mesurer RTT en charge et équité par session | §7 | FAIT (Codex) — API FairPacer et [banc LAN](regulation.md) sur deux PC, trois flux à 20 Mbit/s au total, Jain médian ≥ 0,99997 dans les deux sens · Lots T-326, T-327 |
 | T-072 | H | WP7 | Calibrer hors ligne les canaux par révision, séparer corpus de calibration et de contrôle, versionner le profil signé | §9.8 | À FAIRE · Lots T-328, T-329, T-330, T-331 |
 | T-073 | H | WP3 | Négocier le codec de Prefill validé, vérifier l’accord des deux pairs et le refus des modes inconnus | §7 | À FAIRE · Lots T-332, T-333 |
-| T-074 | H | WP5 | Brancher la sélection de route sur plans et baux réels, comparer coût prévu et observé sans migration en plein token | §8.2 | À FAIRE · Lots T-334, T-335 |
+| T-074 | H | WP5 | Brancher la sélection de route sur plans et baux réels, comparer coût prévu et observé sans migration en plein token | §8.2 | EN COURS (Codex) · Lots T-334, T-335 |
 | T-075 | H | WP7 | Découper le Prefill sous crédits, prouver équivalence et absence de famine du Decode | §9.3 | À FAIRE · Lots T-336, T-337 |
 | T-076 | H | WP7 | Ordonnancer les micro-lots avec files bornées et annulation par session, requalifier la classe numérique | §9.3 | À FAIRE · Lots T-338, T-339 |
 | T-077 | H | WP7 | Isoler cache de préfixe et sessions persistantes par identité et modèle, tester expiration et purge | §8.9 | À FAIRE · Lots T-340, T-341 |
@@ -160,8 +160,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-313 | L | WP2 | Vérifier le refus des passages incomplets et distinguer égalité de séquence et de logits | T-062 · §9.7 | À FAIRE — T-312 |
 | T-314 | M | WP4 | Automatiser le lancement confiné et relever les accès autorisés et refusés sur chaque OS | T-064 · §5.5 | À FAIRE — Politique OS validée |
 | T-315 | L | WP4 | Tester les refus hors cache, l’absence de réseau direct et le nettoyage du répertoire temporaire | T-064 · §5.5 | À FAIRE — T-314 |
-| T-316 | M | WP4 | Brancher les compteurs d’octets et sondes thermiques aux seuils configurés | T-065 · §5.5 | À FAIRE — Seuils hôte définis |
-| T-317 | L | WP4 | Rejouer les franchissements, la sonde absente et le retour sous le seuil | T-065 · §5.5 | À FAIRE — T-316 |
+| T-316 | M | WP4 | Brancher les compteurs d’octets et sondes thermiques aux seuils configurés | T-065 · §5.5 | EN COURS (Codex) — Seuils hôte définis |
+| T-317 | L | WP4 | Rejouer les franchissements, la sonde absente et le retour sous le seuil | T-065 · §5.5 | EN COURS (Codex) — T-316 |
 | T-318 | M | WP5 | Générer le schéma versionné et vérifier tailles et champs obligatoires | T-066 · §8.8 | FAIT (Opus 5.5, reprise de Codex) — `py -m scripts.control_schema` génère `schemas/control-v1.schema.json`, `--check` signale un écart ; champs, tailles et durée testés par opération. Nouvelle API partagée `p2pinfer.control`, sans appelant. [Cinq points à trancher dans T-066](adr/0019-controle-signe.md) avant usage réseau, dont la tolérance d’horloge |
 | T-319 | L | WP5 | Ajouter des cas d’expiration, de rejeu et de version inconnue hors vecteurs normatifs | T-066 · §8.8 | FAIT (Codex) — T-318 |
 | T-320 | M | WP5 | Simuler les arrêts du coordinateur à chaque transition des baux distants | T-067 · §8.7 | FAIT (Codex) — T-066 |
@@ -178,8 +178,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-331 | L | WP7 | Documenter les paramètres reproductibles du banc et la lecture du verdict de qualité | T-072 · §9.8 | À FAIRE — T-330 |
 | T-332 | M | WP3 | Relier la décision du codec au résultat de négociation et tracer les octets économisés | T-073 · §7 | À FAIRE — T-042 et T-072 |
 | T-333 | L | WP3 | Tester le désaccord de profil, le Decode compressé et les capacités inconnues | T-073 · §7 | À FAIRE — T-332 |
-| T-334 | M | WP5 | Adapter les estimations T_ready et les budgets des plans au sélecteur interactif | T-074 · §8.2 | À FAIRE — T-059 et T-067 |
-| T-335 | L | WP5 | Ajouter des cas de route froide, seuil exact de 15 % et refus de migration en plein token | T-074 · §8.2 | À FAIRE — T-334 |
+| T-334 | M | WP5 | Adapter les estimations T_ready et les budgets des plans au sélecteur interactif | T-074 · §8.2 | EN COURS (Codex) — T-059 et T-067 |
+| T-335 | L | WP5 | Ajouter des cas de route froide, seuil exact de 15 % et refus de migration en plein token | T-074 · §8.2 | EN COURS (Codex) — T-334 |
 | T-336 | M | WP7 | Mesurer le temps d’attente du Decode selon la taille de bloc et les crédits disponibles | T-075 · §9.3 | À FAIRE — T-045 et règles de découpe |
 | T-337 | L | WP7 | Tester dernier bloc partiel, annulation et restitution des crédits | T-075 · §9.3 | À FAIRE — T-336 |
 | T-338 | M | WP7 | Construire le banc de files mixtes et relever le débit et le délai par session | T-076 · §9.3 | À FAIRE — T-075 |
