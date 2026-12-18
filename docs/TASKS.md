@@ -118,7 +118,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-079 | H | WP7 | Vérifier les propositions spéculatives simples et tronquer le KV de tous les étages après rejet | §9.9 | À FAIRE · Lots T-344, T-345 |
 | T-080 | H | WP5 | Distinguer santé du lien, agent et tâche par historique, rejouer pertes et faux positifs | §11.1 | FAIT (Codex) — API locale HealthDetector et [simulation reproductible](sante.md), tests de seuils et de récupération. Intégration T-081 · Lots T-346, T-347 |
 | T-081 | H | WP5 | Raccorder détection, miroir et journal au superviseur avec budget et drainage, tester pannes simultanées | §11.3 | FAIT (Codex) — API Supervisor et [cinq essais LAN CPU](supervision-lan.md), arrêt réel du worker, coupure du miroir, rejeu, retard et drainage. Intégration limitée au banc deux PC · Lots T-348, T-349 |
-| T-082 | H | WP9 | Émettre des reçus signés idempotents, vérifier doublons et litiges sans conserver le contenu | §13 | À FAIRE · Lots T-350, T-351 |
+| T-082 | H | WP9 | Émettre des reçus signés idempotents, vérifier doublons et litiges sans conserver le contenu | §13 | EN COURS (Codex) · Lots T-350, T-351 |
 | T-083 | M | WP0 | Simuler abus de crédits, équité et coût de réplication avant activation privée | §13 | FAIT — Opus 5.5. [Simulation](simulation-credits.md), [résultats](../bench/results/t083_credits.json). Décision proposée : crédits désactivés. La politique candidate annule le gain des cinq attaques tant que les audits fonctionnent ; audits contournés, aucun plafond testé ne suffit. Seuils proposés par la simulation, à valider. Aucun reçu réel (T-082) |
 | T-084 | H | WP9 | Mesurer E8 par profondeur sur données autorisées, proposer limites de placement et tester leur application | §12 | À FAIRE · Lots T-352, T-353 |
 | T-085 | H | WP8 | Vérifier mises à jour signées et anti-retour, tester récupération après installation interrompue | §14 | À FAIRE · Lots T-354, T-355 |
@@ -194,8 +194,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-347 | L | WP5 | Vérifier les limites temporelles et la séparation des verdicts de santé | T-080 · §11.1 | FAIT (Codex) — T-346 |
 | T-348 | M | WP5 | Injecter perte, réponse tardive et départ planifié dans le superviseur | T-081 · §11.3 | FAIT (Codex) — T-043, T-060 et T-080 |
 | T-349 | L | WP5 | Contrôler le gagnant unique et les destinataires des annulations | T-081 · §11.3 | FAIT (Codex) — T-348 |
-| T-350 | M | WP9 | Brancher le stockage idempotent et exporter un relevé de contestation expurgé | T-082 · §13 | À FAIRE — Format de reçu validé |
-| T-351 | L | WP9 | Tester doublon exact, conflit de montant et reçu expiré | T-082 · §13 | À FAIRE — T-350 |
+| T-350 | M | WP9 | Brancher le stockage idempotent et exporter un relevé de contestation expurgé | T-082 · §13 | EN COURS (Codex) — Format de reçu validé |
+| T-351 | L | WP9 | Tester doublon exact, conflit de montant et reçu expiré | T-082 · §13 | EN COURS (Codex) — T-350 |
 | T-352 | M | WP9 | Produire les courbes agrégées par profondeur et profil de confiance sur le banc E8 | T-084 · §12 | À FAIRE — Corpus autorisé et protocole approuvé |
 | T-353 | L | WP9 | Vérifier la suppression des contenus et la présence des limites du corpus | T-084 · §12 | À FAIRE — T-352 |
 | T-354 | M | WP8 | Construire une installation temporaire et interrompre chaque étape de mise à jour | T-085 · §14 | À FAIRE — Politique de versions définie |
