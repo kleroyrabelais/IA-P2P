@@ -409,7 +409,8 @@ class SshMachine:
     def busy(self, port):
         """Un autre essai Python tourne-t-il sous ce compte, ou le port est-il déjà pris ?"""
         return ("python" in self.run('powershell -NoProfile -Command "Get-Process python* | % ProcessName"')
-                or f":{port} " in self.run("netstat -an -p TCP"))
+                or any(f":{port} " in line and "TIME_WAIT" not in line
+                       for line in self.run("netstat -an -p TCP").splitlines()))
 
     def remove(self):
         for attempt in range(25):  # un processus en cours de sortie retient encore son dossier
