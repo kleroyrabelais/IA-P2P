@@ -1,0 +1,85 @@
+{
+  "seed": 80,
+  "task_budget_s": 0.18,
+  "detection_s": 4.9,
+  "events": [
+    {
+      "event": "baseline",
+      "seconds": 63.904,
+      "link": "active",
+      "agent": "ready",
+      "phi": 1.4e-05,
+      "samples": 31,
+      "ready": true,
+      "available": true,
+      "overdue": false
+    },
+    {
+      "event": "blocked_task",
+      "seconds": 64.154,
+      "link": "active",
+      "agent": "ready",
+      "phi": 0.000103,
+      "samples": 31,
+      "ready": true,
+      "available": true,
+      "overdue": true
+    },
+    {
+      "event": "one_loss",
+      "seconds": 67.904,
+      "link": "active",
+      "agent": "late",
+      "phi": 4.510472,
+      "samples": 31,
+      "ready": true,
+      "available": true,
+      "overdue": true
+    },
+    {
+      "event": "resumed",
+      "seconds": 67.904,
+      "link": "active",
+      "agent": "ready",
+      "phi": 1.4e-05,
+      "samples": 31,
+      "ready": true,
+      "available": true,
+      "overdue": true
+    },
+    {
+      "event": "silent_agent",
+      "seconds": 72.804,
+      "link": "active",
+      "agent": "suspect",
+      "phi": 8.495133,
+      "samples": 31,
+      "ready": true,
+      "available": false,
+      "overdue": true
+    },
+    {
+      "event": "link_timeout",
+      "seconds": 118.804,
+      "link": "expired",
+      "agent": "suspect",
+      "phi": 300.0,
+      "samples": 31,
+      "ready": true,
+      "available": false,
+      "overdue": true
+    },
+    {
+      "event": "busy",
+      "seconds": 118.804,
+      "link": "active",
+      "agent": "busy",
+      "phi": 1.4e-05,
+      "samples": 31,
+      "ready": false,
+      "available": false,
+      "overdue": true
+    }
+  ],
+  "recovered": true
+}
