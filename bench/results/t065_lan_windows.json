@@ -1,0 +1,18 @@
+{
+  "limit_bps": 524288,
+  "window_s": 1,
+  "payload_bytes_each_direction": 98304,
+  "traffic_refusal": "E_BACKPRESSURE",
+  "missing_probe": "E_UNSUPPORTED",
+  "injected_states": [
+    "limited",
+    "limited",
+    "suspended",
+    "suspended",
+    "normal"
+  ],
+  "target_c": 75,
+  "principal_initial_probe": "nvidia-smi",
+  "ryzen_initial_probe": "injected",
+  "both_completed": true
+}

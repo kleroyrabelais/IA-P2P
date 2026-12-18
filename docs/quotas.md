@@ -343,3 +343,34 @@ systemd-run --user --scope -p Delegate=yes python3 bench/t046_quota_recette.py  
 Sous WSL, quand git n'est pas disponible, le commit mesuré se passe par
 `P2P_GIT_COMMIT=<sha>` (avec `-E P2P_GIT_COMMIT=<sha>` pour `systemd-run`). Les tests cgroup réels
 sont ignorés sans cgroup délégué. Les tests CUDA exigent `P2P_GPU_TESTS=1`.
+
+## T-065 · Trafic et température
+
+Partager une instance de `HostGuard` entre les sessions d'un même hôte.
+Chaque seconde, appeler `sample` avec la sonde locale. Vérifier `admit`
+avant de lancer une session et utiliser `send` pour tous les envois de
+contribution. Le débit est en bits/s décimaux. Le total autorisé dans la
+dernière seconde est arrondi vers le bas en octets. L'imputation précède
+l'envoi et subsiste après une erreur partielle. Un bloc trop grand est
+refusé avec `E_LIMIT`, une fenêtre pleine avec `E_BACKPRESSURE`.
+La fenêtre mémorise au plus 65 536 envois. Il s'agit du trafic applicatif
+avant chiffrement. Les en-têtes, retransmissions, commandes de sécurité et
+autres programmes de la machine ne sont pas inclus.
+
+Dès la cible atteinte, les nouvelles admissions sont refusées. Trois lectures
+hautes consécutives suspendent aussi le trafic de contribution. Deux lectures
+basses espacées d'environ une seconde, à au moins 3 °C sous la cible,
+permettent de reprendre. Une mesure absente, invalide ou vieille de plus de
+deux secondes bloque les deux opérations avec `E_UNSUPPORTED`. La garde
+n'arrête pas un calcul déjà lancé et ne modifie aucun réglage matériel.
+
+Pour le banc, lancer `py -m bench.t065_lan ryzen IP_PRINCIPAL` puis
+`py -m bench.t065_lan principal IP_RYZEN --report resultat.json`.
+Confirmer les empreintes comme dans l'ADR-0017.
+[Rapport Windows](../bench/results/t065_lan_windows.json). Dans chaque sens,
+quatre blocs de 16 Kio ont épuisé le budget de 524 288 bit/s. L'octet suivant
+a été refusé. Un bloc a été admis après expiration et un autre après retour
+thermique, soit 98 304 octets utiles par sens. Les premières lectures du
+principal viennent de nvidia-smi. La sonde du Ryzen est simulée. La séquence
+76, 77, 78, 71, 70 °C puis absence de sonde est injectée sur les deux PC
+pour une cible d'essai de 75 °C. Ces seuils ne configurent pas les machines.
