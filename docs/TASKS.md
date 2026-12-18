@@ -97,7 +97,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-058 | H | WP7 | Codec expérimental de Prefill INT8 par position et canaux FP16, validation bornée, décision coût et qualité, tests hors réseau | §9.8 | FAIT (Codex) — API locale `prefill_codec`, [contrat et témoin synthétique](codec-prefill.md), tests. Calibration T-072 et réseau T-073 séparés. |
 | T-059 | H | WP5 | Choisir parmi les routes admises selon file, tête, ITL et T_ready, avec seuil strict de migration, amortissement et budget testés | §8.2–8.6 | FAIT (Codex) — API `route_choice.choose_route`, [coût interactif et limites](choix-route.md), tests. Intégration T-074. |
 | T-060 | H | WP7 | Autoriser la duplication Decode sur miroir cohérent uniquement après p95, borner le travail et dédupliquer avec TokenLedger | §11.2 | FAIT (Codex) — API `hedging.HedgeController`, [budget et arbitrage](duplication.md), tests de concurrence. Transport et annulation distante T-081. |
-| T-061 | H | WP2 | Tester les six capacités sur un même adaptateur M1 et publier les écarts bloquants pour E9 | §9.1–9.2 | À FAIRE · Lots T-310, T-311 |
+| T-061 | H | WP2 | Tester les six capacités sur un même adaptateur M1 et publier les écarts bloquants pour E9 | §9.1–9.2 | EN COURS (Codex) · Lots T-310, T-311 |
 | T-062 | H | WP2 | Comparer graphes CUDA et eager sur logits M1 à plusieurs coupures, annulation et libération avant choix du profil E1 | §9.7 | À FAIRE · Lots T-312, T-313 |
 | T-063 | M | WP0 | Agréger les douze preuves MVP par profil, refuser une preuve absente ou issue du mauvais matériel | §16.5 | FAIT — Opus 5.5. `bench/t063_mvp.py` lit les rapports et rejoue les tests. Sont refusés : rapport absent, mauvais modèle, mauvais réseau, trop peu d’hôtes, verdict contradictoire, manifestes ou classes numériques mélangés. [Dossier](recette-mvp.md) : MVP « non évalué ». Sans preuve à ce jour : `5.preparation`, `6.trafic_temperature`, `7.latence` et `7.volume_memoire` sur M1, `7.mise_en_service`, `10.isolation`, `10.rpc`, la tokenisation du manifeste, M1-LAN et M2. Les prochaines recettes ajoutent un bloc `mvp` (format dans `declared`) |
 | T-064 | H | WP4 | Isoler le worker par OS, tester les refus de fichiers hors cache et de sockets non autorisées | §5.5 | À FAIRE · Lots T-314, T-315 |
@@ -116,7 +116,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-077 | H | WP7 | Isoler cache de préfixe et sessions persistantes par identité et modèle, tester expiration et purge | §8.9 | À FAIRE · Lots T-340, T-341 |
 | T-078 | H | WP7 | Implémenter l’option D sur client qualifié, vérifier tête, tirage et coût face à A | §9.5 | À FAIRE · Lots T-342, T-343 |
 | T-079 | H | WP7 | Vérifier les propositions spéculatives simples et tronquer le KV de tous les étages après rejet | §9.9 | À FAIRE · Lots T-344, T-345 |
-| T-080 | H | WP5 | Distinguer santé du lien, agent et tâche par historique, rejouer pertes et faux positifs | §11.1 | À FAIRE · Lots T-346, T-347 |
+| T-080 | H | WP5 | Distinguer santé du lien, agent et tâche par historique, rejouer pertes et faux positifs | §11.1 | EN COURS (Codex) · Lots T-346, T-347 |
 | T-081 | H | WP5 | Raccorder détection, miroir et journal au superviseur avec budget et drainage, tester pannes simultanées | §11.3 | À FAIRE · Lots T-348, T-349 |
 | T-082 | H | WP9 | Émettre des reçus signés idempotents, vérifier doublons et litiges sans conserver le contenu | §13 | À FAIRE · Lots T-350, T-351 |
 | T-083 | M | WP0 | Simuler abus de crédits, équité et coût de réplication avant activation privée | §13 | FAIT — Opus 5.5. [Simulation](simulation-credits.md), [résultats](../bench/results/t083_credits.json). Décision proposée : crédits désactivés. La politique candidate annule le gain des cinq attaques tant que les audits fonctionnent ; audits contournés, aucun plafond testé ne suffit. Seuils proposés par la simulation, à valider. Aucun reçu réel (T-082) |
@@ -154,8 +154,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-307 | L | WP6 | Documenter la topologie sans adresse privée et vérifier que le chemin réel figure dans chaque relevé | T-047 · Phase 2, §7 | À FAIRE — T-306 |
 | T-308 | M | WP7 | Rejouer sur deux hôtes les paires Prefill et Decode aux trois longueurs avec pics séparés | T-052 · Phase 6, §17 | À FAIRE — T-034 et LAN M1 |
 | T-309 | L | WP7 | Tester les paires incomplètes et le refus de profils numériques différents | T-052 · Phase 6, §17 | À FAIRE — T-308 |
-| T-310 | M | WP2 | Créer un banc unique par partition avec six verdicts et erreurs explicites | T-061 · §9.1–9.2 | À FAIRE — RTX et poids M1 |
-| T-311 | L | WP2 | Tester la complétude du rapport E9 et documenter les capacités manquantes | T-061 · §9.1–9.2 | À FAIRE — T-310 |
+| T-310 | M | WP2 | Créer un banc unique par partition avec six verdicts et erreurs explicites | T-061 · §9.1–9.2 | EN COURS (Codex) — RTX et poids M1 |
+| T-311 | L | WP2 | Tester la complétude du rapport E9 et documenter les capacités manquantes | T-061 · §9.1–9.2 | EN COURS (Codex) — T-310 |
 | T-312 | M | WP2 | Mesurer les écarts de logits par coupure et les ressources avant et après annulation | T-062 · §9.7 | À FAIRE — T-061 et RTX |
 | T-313 | L | WP2 | Vérifier le refus des passages incomplets et distinguer égalité de séquence et de logits | T-062 · §9.7 | À FAIRE — T-312 |
 | T-314 | M | WP4 | Automatiser le lancement confiné et relever les accès autorisés et refusés sur chaque OS | T-064 · §5.5 | À FAIRE — Politique OS validée |
@@ -190,8 +190,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-343 | L | WP7 | Documenter le refus d’une tête absente, incompatible ou hors budget | T-078 · §9.5 | À FAIRE — T-342 |
 | T-344 | M | WP7 | Automatiser les essais de rejet à chaque rang du brouillon avec graines fixées | T-079 · §9.9 | À FAIRE — Troncature KV validée |
 | T-345 | L | WP7 | Contrôler la longueur KV de chaque étage après rejet total et partiel | T-079 · §9.9 | À FAIRE — T-344 |
-| T-346 | M | WP5 | Créer des scénarios déterministes de perte, retard et retour à la normale par signal | T-080 · §11.1 | À FAIRE — Horloge simulée |
-| T-347 | L | WP5 | Vérifier les limites temporelles et la séparation des verdicts de santé | T-080 · §11.1 | À FAIRE — T-346 |
+| T-346 | M | WP5 | Créer des scénarios déterministes de perte, retard et retour à la normale par signal | T-080 · §11.1 | EN COURS (Codex) — Horloge simulée |
+| T-347 | L | WP5 | Vérifier les limites temporelles et la séparation des verdicts de santé | T-080 · §11.1 | EN COURS (Codex) — T-346 |
 | T-348 | M | WP5 | Injecter perte, réponse tardive et départ planifié dans le superviseur | T-081 · §11.3 | À FAIRE — T-043, T-060 et T-080 |
 | T-349 | L | WP5 | Contrôler le gagnant unique et les destinataires des annulations | T-081 · §11.3 | À FAIRE — T-348 |
 | T-350 | M | WP9 | Brancher le stockage idempotent et exporter un relevé de contestation expurgé | T-082 · §13 | À FAIRE — Format de reçu validé |
