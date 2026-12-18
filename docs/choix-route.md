@@ -82,3 +82,38 @@ zéro et 30 jours, avec ITL strictement positive. Les identifiants suivent
 `E_MALFORMED` (type, format ou doublon), `E_LIMIT` (borne), `E_NO_CAPACITY`
 (lot vide), `E_UNTRUSTED` (confiance) ou `E_INVALID_STATE` (incompatibilité
 ou état incohérent).
+
+## T-074 · Plans et baux sur deux PC
+
+`admitted_route` prend le plan local vérifié produit par `build_plan`, les
+réservations confirmées par hôte et les estimations de disponibilité T-048.
+La somme des composantes par hôte est arrondie vers le haut en µs.
+Le maximum des hôtes correspond à des chargements parallèles. La fonction
+refuse les trous de couverture, les dépassements du budget, un bail manquant
+ou un dépassement du délai autorisé. L'appelant garde chaque bail vivant
+pendant l'utilisation du plan et contrôle le contrat numérique et la confiance.
+`RouteCursor` sérialise le choix et la confirmation de chaque pas et conserve
+le budget de changements. Les tests couvrent les plans froids, un gain de
+15 % exactement, le refus pendant un pas et le budget épuisé.
+
+Lancer `py -m bench.t074_lan ryzen IP_PRINCIPAL` puis
+`py -m bench.t074_lan principal IP_RYZEN --report resultat.json`.
+Confirmer les huit groupes selon l'ADR-0017. Chaque hôte lance le même modèle
+CPU de développement en entier, avec un bail T-067 de 2 Gio de RAM et une
+limite CPU de 50 %. Le plan évalue les tenseurs à 1 652 711 octets, hors
+coût du processus. Chaque worker effectue une sonde de deux sorties avant
+confirmation. Le Ryzen annonce son bail sur le canal authentifié.
+
+[Mesures Windows](../bench/results/t074_lan_windows.json).
+
+| Route | Démarrage avec sonde | p95 prévu | p95 observé | Erreur relative |
+|---|---:|---:|---:|---:|
+| Principal | 2,32 s | 1,881 ms | 1,860 ms | 1,13 % |
+| Ryzen via LAN | 3,54 s | 10,230 ms | 10,243 ms | 0,13 % |
+
+Une première série de 64 sorties par route estime le p95 sur 63 intervalles
+Decode, tête et transport compris. La file est vide, les deux routes sont
+actives et leur délai de disponibilité résiduel est nul. Le sélecteur choisit
+le principal avant une seconde série de 64 sorties par route qui confirme le
+classement. Les quatre sorties complètes concordent et les baux sont rendus.
+Le banc ne mesure ni migration de KV ni lancement à froid en cours de session.

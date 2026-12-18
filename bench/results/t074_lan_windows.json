@@ -1,0 +1,25 @@
+{
+  "chosen": "principal",
+  "fastest_observed": "principal",
+  "generated_per_pass": 64,
+  "identical": true,
+  "routes": {
+    "principal": {
+      "startup_us": 2322849,
+      "planned_bytes": 1652711,
+      "reserved_bytes": 2147483648,
+      "predicted_p95_us": 1881,
+      "observed_p95_us": 1860,
+      "relative_error": 0.011290322580645107
+    },
+    "ryzen": {
+      "startup_us": 3537714,
+      "planned_bytes": 1652711,
+      "reserved_bytes": 2147483648,
+      "predicted_p95_us": 10230,
+      "observed_p95_us": 10243,
+      "relative_error": 0.0012691594259494066
+    }
+  },
+  "leases_released": true
+}
