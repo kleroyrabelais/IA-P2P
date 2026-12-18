@@ -156,7 +156,7 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-309 | L | WP7 | Tester les paires incomplètes et le refus de profils numériques différents | T-052 · Phase 6, §17 | À FAIRE — T-308 |
 | T-310 | M | WP2 | Créer un banc unique par partition avec six verdicts et erreurs explicites | T-061 · §9.1–9.2 | FAIT (Codex) — RTX et poids M1 |
 | T-311 | L | WP2 | Tester la complétude du rapport E9 et documenter les capacités manquantes | T-061 · §9.1–9.2 | FAIT (Codex) — T-310 |
-| T-312 | M | WP2 | Mesurer les écarts de logits par coupure et les ressources avant et après annulation | T-062 · §9.7 | À FAIRE — T-061 et RTX |
+| T-312 | M | WP2 | Mesurer les écarts de logits par coupure et les ressources avant et après annulation | T-062 · §9.7 | EN COURS (Opus 5.5) |
 | T-313 | L | WP2 | Vérifier le refus des passages incomplets et distinguer égalité de séquence et de logits | T-062 · §9.7 | À FAIRE — T-312 |
 | T-314 | M | WP4 | Automatiser le lancement confiné et relever les accès autorisés et refusés sur chaque OS | T-064 · §5.5 | À FAIRE — Politique OS validée |
 | T-315 | L | WP4 | Tester les refus hors cache, l’absence de réseau direct et le nettoyage du répertoire temporaire | T-064 · §5.5 | À FAIRE — T-314 |
