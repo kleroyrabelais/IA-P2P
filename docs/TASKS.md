@@ -111,7 +111,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-072 | H | WP7 | Calibrer hors ligne les canaux par révision, séparer corpus de calibration et de contrôle, versionner le profil signé | §9.8 | EN COURS (Codex) · Lots T-328, T-329, T-330, T-331 |
 | T-073 | H | WP3 | Négocier le codec de Prefill validé, vérifier l’accord des deux pairs et le refus des modes inconnus | §7 | EN COURS (Codex) · Lots T-332, T-333 |
 | T-074 | H | WP5 | Brancher la sélection de route sur plans et baux réels, comparer coût prévu et observé sans migration en plein token | §8.2 | FAIT (Codex) — API admitted_route et RouteCursor, [deux plans CPU sous baux réels](choix-route.md), classement confirmé · Lots T-334, T-335 |
-| T-075 | H | WP7 | Découper le Prefill sous crédits, prouver équivalence et absence de famine du Decode | §9.3 | EN COURS (Codex) · Lots T-336, T-337 |
+| T-075 | H | WP7 | Découper le Prefill sous crédits, prouver équivalence et absence de famine du Decode | §9.3 | FAIT (Codex) — API ChunkQueue locale, crédits et annulation testés. Mesures CPU avec T-076. · Lots T-336, T-337 |
 | T-076 | H | WP7 | Ordonnancer les micro-lots avec files bornées et annulation par session, requalifier la classe numérique | §9.3 | EN COURS (Codex) · Lots T-338, T-339 |
 | T-077 | H | WP7 | Isoler cache de préfixe et sessions persistantes par identité et modèle, tester expiration et purge | §8.9 | EN COURS (Codex) · Lots T-340, T-341 |
 | T-078 | H | WP7 | Implémenter l’option D sur client qualifié, vérifier tête, tirage et coût face à A | §9.5 | À FAIRE · Lots T-342, T-343 |
@@ -180,8 +180,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-333 | L | WP3 | Tester le désaccord de profil, le Decode compressé et les capacités inconnues | T-073 · §7 | EN COURS (Codex) — T-332 |
 | T-334 | M | WP5 | Adapter les estimations T_ready et les budgets des plans au sélecteur interactif | T-074 · §8.2 | FAIT (Codex) — T-059 et T-067 |
 | T-335 | L | WP5 | Ajouter des cas de route froide, seuil exact de 15 % et refus de migration en plein token | T-074 · §8.2 | FAIT (Codex) — T-334 |
-| T-336 | M | WP7 | Mesurer le temps d’attente du Decode selon la taille de bloc et les crédits disponibles | T-075 · §9.3 | EN COURS (Codex) — T-045 et règles de découpe |
-| T-337 | L | WP7 | Tester dernier bloc partiel, annulation et restitution des crédits | T-075 · §9.3 | EN COURS (Codex) — T-336 |
+| T-336 | M | WP7 | Mesurer le temps d’attente du Decode selon la taille de bloc et les crédits disponibles | T-075 · §9.3 | FAIT (Codex) — T-045 et règles de découpe |
+| T-337 | L | WP7 | Tester dernier bloc partiel, annulation et restitution des crédits | T-075 · §9.3 | FAIT (Codex) — T-336 |
 | T-338 | M | WP7 | Construire le banc de files mixtes et relever le débit et le délai par session | T-076 · §9.3 | EN COURS (Codex) — T-075 |
 | T-339 | L | WP7 | Tester l’annulation au milieu d’un lot et l’ordre des réponses restantes | T-076 · §9.3 | EN COURS (Codex) — T-338 |
 | T-340 | M | WP7 | Brancher les durées de rétention et compteurs de purge à une horloge contrôlable | T-077 · §8.9 | EN COURS (Codex) — T-064 et identités |
