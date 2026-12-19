@@ -1,0 +1,29 @@
+{
+  "profile": {
+    "version": 1,
+    "codec": "MX01",
+    "model": "p2pinfer-dev/p2p-tiny-llama",
+    "revision": "seed-72.bfloat16",
+    "manifest_sha256": "e7d3f4c1e860902dfd6c9aeea01c40fa2bba8fa05eba46fcf236384aeaa8410c",
+    "boundary": 3,
+    "width": 64,
+    "max_kl": 0.0001,
+    "max_delta_ppl": 0.25,
+    "positions": 2048,
+    "train_sha256": "2860a220e5107094381027f891f657915045821fb13453f7e1eaf44c14397616",
+    "control_sha256": "21ef4eb544de803d65f97450193e26e18f864a03a0c00379cd19200cd73aabc6",
+    "channels": [
+      1,
+      26,
+      34,
+      60
+    ],
+    "kl": 5.009053790208516e-05,
+    "raw_ppl": 424.7790007209015,
+    "ppl": 424.73714880595645
+  },
+  "signature": "677ff5bb9149ddbff3ac2753c869b5cc674052b21e24aed96bea550f432ac62527d2f2dd90dd3f0f9c880f9005ce3a0fc203a643cb54de8e48b7c6f9ab997c0e",
+  "torch": "2.15.0+cu134",
+  "delta_ppl": 0.0418519149450276,
+  "passed": true
+}
