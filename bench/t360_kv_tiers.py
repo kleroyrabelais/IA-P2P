@@ -22,7 +22,7 @@ import shutil
 import sys
 import tempfile
 from collections import OrderedDict
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
@@ -230,6 +230,16 @@ class Buffers:
 
 @torch.inference_mode()
 def save(engine, sid, slot, stage, t):
+    try:
+        return _save(engine, sid, slot, stage, t)
+    except BaseException:
+        stage.zero_()
+        sync()
+        slot.zero()
+        raise
+
+
+def _save(engine, sid, slot, stage, t):
     """Copie le préfixe confirmé en RAM. La session reste en place."""
     with engine._lock:
         s = engine._sessions.get(sid)
@@ -249,6 +259,16 @@ def save(engine, sid, slot, stage, t):
 
 @torch.inference_mode()
 def load(engine, meta, slot, stage, context, t):
+    try:
+        _load(engine, meta, slot, stage, context, t)
+    except BaseException:
+        stage.zero_()
+        sync()
+        slot.zero()
+        raise
+
+
+def _load(engine, meta, slot, stage, context, t):
     """Vérifie tout, puis réserve et remplit la session. Un échec libère la réservation."""
     n = meta.n
     with engine._lock:
@@ -297,6 +317,16 @@ class Sealed:
 
 
 def seal(meta, slot, io, opener, t):
+    try:
+        return _seal(meta, slot, io, opener, t)
+    except BaseException:
+        slot.zero()
+        raise
+    finally:
+        ctypes.memset(ctypes.addressof(ctypes.c_char.from_buffer(io)), 0, len(io))
+
+
+def _seal(meta, slot, io, opener, t):
     step = stride(meta.n)
     with t("descente/ecriture"):
         sealed = Sealed(opener(meta.layers * step))
@@ -318,9 +348,9 @@ def seal(meta, slot, io, opener, t):
 def unseal(sealed, meta, slot, io, t):
     """Déchiffre toute la session en RAM. ``meta`` vient du demandeur. Tout écart efface le clair."""
     step = stride(meta.n)
-    require(len(sealed.tags) == meta.layers == len(slot.kv) and slot.size == meta.n * POSITION,
-            ErrorCode.E_MALFORMED, "disposition KV incompatible")
     try:
+        require(len(sealed.tags) == meta.layers == len(slot.kv) and slot.size == meta.n * POSITION,
+                ErrorCode.E_MALFORMED, "disposition KV incompatible")
         for i in range(meta.layers):
             with t("remontee/lecture"):
                 sealed.file.read(i * step, io, step)
@@ -333,6 +363,8 @@ def unseal(sealed, meta, slot, io, t):
         if isinstance(exc, InvalidTag):
             raise EngineError(ErrorCode.E_UNTRUSTED, "KV sur disque altéré ou étranger") from None
         raise
+    finally:
+        ctypes.memset(ctypes.addressof(ctypes.c_char.from_buffer(io)), 0, len(io))
 
 
 # --- Calcul --------------------------------------------------------------------------------------
@@ -373,11 +405,24 @@ class Reference:
     def __init__(self, engine, sid, ids, context):
         self.sid, self.ids, self.token, self.n, self.context = sid, ids[:-1], ids[-1:], len(ids) - 1, context
         engine.kv_reserve(sid, context)
-        engine.forward(sid, {"token_ids": self.ids}, 0, Phase.PREFILL)
-        self.kv = [layer.storage[:, :, :, :self.n].clone() for layer in engine._sessions[sid].cache.layers]
-        self.gap = None            # plus grand écart de logits du recalcul direct
-        self.logits = decode(engine, sid, self.token, self.n)
-        engine.kv_truncate(sid, self.n)
+        self.kv, self.gap, self.logits = [], None, None
+        try:
+            engine.forward(sid, {"token_ids": self.ids}, 0, Phase.PREFILL)
+            for layer in engine._sessions[sid].cache.layers:
+                self.kv.append(layer.storage[:, :, :, :self.n].clone())
+            self.logits = decode(engine, sid, self.token, self.n)
+            engine.kv_truncate(sid, self.n)
+        except BaseException:
+            self.close()
+            engine.kv_release(sid)
+            raise
+
+    @torch.inference_mode()
+    def close(self):
+        for plane in self.kv:
+            plane.zero_()
+        if self.logits is not None:
+            self.logits.zero_()
 
     def check(self, engine, logits):
         """Égalité des octets KV et des logits, puis retour à n positions."""
@@ -506,12 +551,16 @@ def protocol_a(engine, contexts, reps, warmup, opener, device, pin):
         buffers = Buffers(layers, n, device, 1, pin)
         ref = Reference(engine, f"a{n}", prompts(1, n, engine.cfg.vocab_size)[0], n + 1)
         rows = {arm: [] for arm in ARMS}
-        for rep in range(-warmup, reps):
-            for arm in rng.sample(ARMS, len(ARMS)):
-                row = trial(engine, ref, arm, buffers, opener)
-                if rep >= 0:
-                    rows[arm].append(row)
-        engine.kv_release(ref.sid)
+        try:
+            for rep in range(-warmup, reps):
+                for arm in rng.sample(ARMS, len(ARMS)):
+                    row = trial(engine, ref, arm, buffers, opener)
+                    if rep >= 0:
+                        rows[arm].append(row)
+        finally:
+            ref.close()
+            if ref.sid in engine._sessions:
+                engine.kv_release(ref.sid)
         require(buffers.clean(), ErrorCode.E_INTERNAL, "tampon non effacé")
         result = out[str(n)] = dict(octets_kv=layers * n * POSITION, octets_fichier=layers * stride(n),
                                     ecart_logits_max_recalcul_direct=ref.gap, **summarize(rows))
@@ -675,12 +724,18 @@ def compare_policies(policies):
 
 
 def protocol_b(engine, n, accesses, rounds, opener, device, pin):
+    with ExitStack() as cleanup:
+        return _protocol_b(engine, n, accesses, rounds, opener, device, pin, cleanup)
+
+
+def _protocol_b(engine, n, accesses, rounds, opener, device, pin, cleanup):
     layers, context = engine.spec.end - engine.spec.start, n + 1
     vram = PLACES * layers * context * POSITION
     engine.kv_budget_bytes = vram      # le moteur refuse lui-même une cinquième réservation
     refs = []
     for i, ids in enumerate(prompts(SESSIONS, n, engine.cfg.vocab_size)):
         refs.append(Reference(engine, f"b{i}", ids, context))
+        cleanup.callback(refs[-1].close)
         engine.kv_release(f"b{i}")
     buffers = Buffers(layers, n, device, 1 + max(ram for ram, _ in POLICIES.values()), pin)
     names, runs, pools = list(POLICIES), {name: [] for name in POLICIES}, {}
