@@ -1,0 +1,44 @@
+{
+  "torch_version": "2.15.0+cu134",
+  "device": "cpu",
+  "threads": 1,
+  "steps": 4128,
+  "state_bytes": 128,
+  "oracle_max_abs": 1.280463364228268e-07,
+  "oracle_top1_exact": true,
+  "restores_per_cut": 200,
+  "cuts": [
+    {
+      "position": 1,
+      "snapshot_bytes": 200,
+      "suffix_steps": 4127,
+      "restore_p50_us": 6.3,
+      "restore_p95_us": 6.5,
+      "bit_exact": true
+    },
+    {
+      "position": 64,
+      "snapshot_bytes": 200,
+      "suffix_steps": 4064,
+      "restore_p50_us": 6.2,
+      "restore_p95_us": 9.8,
+      "bit_exact": true
+    },
+    {
+      "position": 1024,
+      "snapshot_bytes": 200,
+      "suffix_steps": 3104,
+      "restore_p50_us": 6.3,
+      "restore_p95_us": 9.2,
+      "bit_exact": true
+    },
+    {
+      "position": 4096,
+      "snapshot_bytes": 200,
+      "suffix_steps": 32,
+      "restore_p50_us": 6.3,
+      "restore_p95_us": 6.4,
+      "bit_exact": true
+    }
+  ]
+}
