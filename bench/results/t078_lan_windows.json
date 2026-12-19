@@ -1,0 +1,162 @@
+{
+  "principal": {
+    "load_head_us": 7372.2,
+    "budget_bytes": 51328,
+    "clients": {
+      "principal": {
+        "greedy": {
+          "steps": 32,
+          "warmup": 2,
+          "logits_equal": true,
+          "tokens_equal": true,
+          "A_payload": 4,
+          "D_payload": 128,
+          "A_frame": 29,
+          "D_frame": 156,
+          "A_head": {
+            "p50_us": 236.8,
+            "p95_us": 542.6
+          },
+          "A_sample": {
+            "p50_us": 242.2,
+            "p95_us": 363.9
+          },
+          "D_head": {
+            "p50_us": 168.65,
+            "p95_us": 353.5
+          },
+          "D_sample": {
+            "p50_us": 119.95,
+            "p95_us": 140.5
+          },
+          "A_roundtrip": {
+            "p50_us": 7952.75,
+            "p95_us": 11194.2
+          },
+          "D_roundtrip": {
+            "p50_us": 8059.25,
+            "p95_us": 11690.8
+          }
+        },
+        "sampled": {
+          "steps": 32,
+          "warmup": 2,
+          "logits_equal": true,
+          "tokens_equal": true,
+          "A_payload": 4,
+          "D_payload": 128,
+          "A_frame": 29,
+          "D_frame": 156,
+          "A_head": {
+            "p50_us": 228.2,
+            "p95_us": 390.7
+          },
+          "A_sample": {
+            "p50_us": 480.8,
+            "p95_us": 690.2
+          },
+          "D_head": {
+            "p50_us": 205.2,
+            "p95_us": 351.2
+          },
+          "D_sample": {
+            "p50_us": 272.75,
+            "p95_us": 331.1
+          },
+          "A_roundtrip": {
+            "p50_us": 6568.6,
+            "p95_us": 14504.2
+          },
+          "D_roundtrip": {
+            "p50_us": 6954.5,
+            "p95_us": 10767.7
+          }
+        }
+      }
+    },
+    "cpu": "AVX2, no MKLDNN"
+  },
+  "ryzen": {
+    "load_head_us": 13161.2,
+    "budget_bytes": 51328,
+    "clients": {
+      "ryzen": {
+        "greedy": {
+          "steps": 32,
+          "warmup": 2,
+          "logits_equal": true,
+          "tokens_equal": true,
+          "A_payload": 4,
+          "D_payload": 128,
+          "A_frame": 29,
+          "D_frame": 156,
+          "A_head": {
+            "p50_us": 129.1,
+            "p95_us": 178.4
+          },
+          "A_sample": {
+            "p50_us": 106.3,
+            "p95_us": 248.2
+          },
+          "D_head": {
+            "p50_us": 336.95,
+            "p95_us": 413.5
+          },
+          "D_sample": {
+            "p50_us": 201.75,
+            "p95_us": 250.3
+          },
+          "A_roundtrip": {
+            "p50_us": 3536.7,
+            "p95_us": 7123
+          },
+          "D_roundtrip": {
+            "p50_us": 3826,
+            "p95_us": 6230.8
+          }
+        },
+        "sampled": {
+          "steps": 32,
+          "warmup": 2,
+          "logits_equal": true,
+          "tokens_equal": true,
+          "A_payload": 4,
+          "D_payload": 128,
+          "A_frame": 29,
+          "D_frame": 156,
+          "A_head": {
+            "p50_us": 128.15,
+            "p95_us": 194
+          },
+          "A_sample": {
+            "p50_us": 222.45,
+            "p95_us": 319.6
+          },
+          "D_head": {
+            "p50_us": 346.8,
+            "p95_us": 431
+          },
+          "D_sample": {
+            "p50_us": 444.2,
+            "p95_us": 492
+          },
+          "A_roundtrip": {
+            "p50_us": 3511.5,
+            "p95_us": 6133.6
+          },
+          "D_roundtrip": {
+            "p50_us": 4018.3,
+            "p95_us": 6571.1
+          }
+        }
+      }
+    },
+    "cpu": "AVX2, no MKLDNN"
+  },
+  "native": {
+    "accepted": false,
+    "first_divergent_step": 25,
+    "logits_equal": false,
+    "token_equal": true
+  }
+}

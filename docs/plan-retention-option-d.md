@@ -55,4 +55,42 @@ confinement OS du worker complet restent nécessaires pour le déploiement.
 | T-343 | Publier matrice des refus et limites. Sur M1, valider d'abord le principal comme client. Sur le Ryzen de 8 Gio, vérifier la RAM et les kernels réellement disponibles avant toute tentative. |
 | Décision | Conserver A par défaut jusqu'à qualification du couple moteur et client et mesure d'un bénéfice ou d'un besoin explicite de confidentialité. Ne pas étendre le verdict du petit modèle à M1. |
 
-Ce plan ne réserve pas T-078 et ne modifie pas le protocole.
+### T-342 et T-343 — Résultats A et D
+
+`ClientHead` charge uniquement la norme finale et la tête CPU, y compris
+le cas de poids liés. Le contrôle du manifeste signé et des poids précède
+l'inférence. Poids absents ou de mauvaise révision, signature refusée, classe
+incompatible ou budget insuffisant arrêtent l'essai. Le budget de 51 328 octets
+est une enveloppe pour les tenseurs de tête et une ligne, hors runtime et
+poids source. Une session, position, index, taille ou valeur non finie incorrecte
+interrompt le calcul. Aucune conversion automatique vers A.
+
+[Mesures sur LAN Windows](../bench/results/t078_lan_windows.json) avec le modèle
+dev BF16, un thread et AVX2 commun, MKLDNN désactivé. En mode natif les logits
+divergent au pas 25 malgré un tirage identique. Ce mode est refusé. Sur le
+profil commun les empreintes des logits et les tirages coïncident à chaque
+pas des quatre séries, deux chauffes puis 32 mesures par série. Le mode
+échantillonné utilise température 0,7, top-p 0,9, pénalité de répétition 1,1
+et masque. Les requêtes alternent A/D puis D/A sur le même état du corps.
+Chaque hôte tient la tête pour cette comparaison. Le contrôle de parité
+et le calcul du corps sont exclus du chronométrage.
+
+| Client | Tirage | Retour A p50 / p95 (ms) | Retour D p50 / p95 (ms) |
+|---|---|---:|---:|
+| Principal | Glouton | 7,95 / 11,19 | 8,06 / 11,69 |
+| Principal | Échantillonné | 6,57 / 14,50 | 6,95 / 10,77 |
+| Ryzen | Glouton | 3,54 / 7,12 | 3,83 / 6,23 |
+| Ryzen | Échantillonné | 3,51 / 6,13 | 4,02 / 6,57 |
+
+Retour mesuré de la requête du client au token disponible, tête et tirage
+inclus. A transporte 4 octets utiles (29 encadrés), D 128 (156 encadrés),
+hors Noise et TCP. Le rapport sépare tête et tirage, la tête D inclut la
+validation de trame. La médiane favorise A sur les quatre cas. Garder A
+par défaut. Aucune qualification M1 ou promesse de confidentialité.
+
+Lancer `py -m bench.t078_lan ryzen IP_PRINCIPAL --report ryzen.json`, puis
+`py -m bench.t078_lan principal IP_RYZEN --report principal.json`.
+Confirmer uniquement les empreintes identiques. Réunir les deux sorties
+par hôte. Pour le témoin natif, définir `P2P_T078_NATIVE=1` des deux côtés.
+Le banc utilise des messages privés sur Noise et laisse le protocole public
+inchangé.
