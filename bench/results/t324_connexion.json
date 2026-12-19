@@ -1,0 +1,96 @@
+{
+  "tache": "T-324",
+  "portee": "TCP IPv4 en boucle locale, chemin direct, aucun repli tenté",
+  "python": "3.13.5",
+  "os": "Windows-11-10.0.26300-SP0",
+  "echauffement": 5,
+  "non_chronometre": "contrôles locaux de la route et chargement de Noise",
+  "cas": {
+    "connexion": {
+      "attempts": {
+        "direct": {
+          "ok": 200
+        }
+      },
+      "ok": {
+        "tcp_ms": {
+          "count": 200,
+          "p50": 0.28,
+          "p95": 0.313,
+          "max": 0.591
+        },
+        "handshake_ms": {
+          "count": 200,
+          "p50": 1.349,
+          "p95": 1.478,
+          "max": 2.904
+        }
+      },
+      "failed": {},
+      "fallback": "not_attempted",
+      "conforme": true
+    },
+    "refus_par_le_pair": {
+      "attempts": {
+        "direct": {
+          "handshake_closed": 20
+        }
+      },
+      "ok": {},
+      "failed": {
+        "handshake_closed": {
+          "tcp_ms": {
+            "count": 20,
+            "p50": 0.255,
+            "p95": 0.279,
+            "max": 0.281
+          },
+          "handshake_ms": {
+            "count": 20,
+            "p50": 0.671,
+            "p95": 0.696,
+            "max": 0.755
+          }
+        }
+      },
+      "fallback": "not_attempted",
+      "conforme": true,
+      "issues_du_pair": {
+        "E_UNTRUSTED": 20
+      }
+    },
+    "refus_local": {
+      "attempts": {
+        "direct": {
+          "local_refused": 20
+        }
+      },
+      "ok": {},
+      "failed": {},
+      "fallback": "not_attempted",
+      "conforme": true
+    },
+    "port_ferme": {
+      "attempts": {
+        "direct": {
+          "tcp_refused": 3
+        }
+      },
+      "ok": {},
+      "failed": {
+        "tcp_refused": {
+          "tcp_ms": {
+            "count": 3,
+            "p50": 2043.156,
+            "p95": 2048.489,
+            "max": 2048.489
+          }
+        }
+      },
+      "fallback": "not_attempted",
+      "conforme": true
+    }
+  },
+  "conforme": true,
+  "essai": false
+}

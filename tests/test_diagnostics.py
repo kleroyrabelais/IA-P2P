@@ -31,11 +31,53 @@ def test_only_known_numbers_are_recorded():
 
 @pytest.mark.parametrize("change", [
     {"prompt": "x"}, {"outcomes": {CANARY: 1}}, {"outcomes": {"ok": CANARY}}, {"gauges": {"hote": 1}},
-    {"alerts": [CANARY]}, {"not_measured": [CANARY]}, {"series": {"itl_ms": {"p50": CANARY}}}, {"schema": 2},
+    {"alerts": [CANARY]}, {"not_measured": [CANARY]}, {"series": {"itl_ms": {"p50": CANARY}}}, {"schema": 1},
     {"thresholds": {"recent_requests": CANARY}}, {"uptime_s": CANARY}])
 def test_export_schema_is_closed(change):
     with pytest.raises(ValueError):
         check_export({**Metrics().export(), **change})
+
+
+@pytest.mark.parametrize("change", [
+    {"hote": CANARY}, {"attempts": {CANARY: {"ok": 1}}}, {"attempts": {"direct": {CANARY: 1}}},
+    {"attempts": {"direct": {"ok": CANARY}}}, {"attempts": {"relay": {"ok": 1}}}, {"attempts": CANARY},
+    {"ok": {"tcp_ms": {"p50": CANARY}}}, {"failed": {CANARY: {"tcp_ms": {"p50": 1}}}},
+    {"failed": {"ok": {}}}, {"failed": {"other": {CANARY: {"p50": 1}}}}, {"failed": CANARY}, {"fallback": "tcp_timeout"}])
+def test_connection_schema_is_closed(change):
+    export = Metrics().export()
+    with pytest.raises(ValueError):
+        check_export({**export, "connections": {**export["connections"], **change}})
+
+
+def test_connections_keep_failures_out_of_latency():
+    m = Metrics()
+    for args in ((CANARY, "ok", 1, 1), ("relay", "ok", 1, 1), ("direct", CANARY), ("direct", "ok", 1, None),
+                 ("direct", "tcp_timeout", "1"), ("direct", "tcp_timeout", float("nan")),
+                 ("direct", "tcp_timeout", True), ("direct", "tcp_timeout", -1)):
+        with pytest.raises(ValueError):
+            m.connection(*args)
+    assert m.export()["connections"] == {"attempts": {}, "ok": {}, "failed": {}, "fallback": "not_attempted"}
+    for tcp in (1, 2, 3):
+        m.connection("direct", "ok", tcp, 10)
+    m.connection("direct", "tcp_timeout", 5000)
+    m.connection("direct", "local_refused")
+    export = m.export()
+    found = export["connections"]
+    assert found["attempts"] == {"direct": {"ok": 3, "tcp_timeout": 1, "local_refused": 1}}
+    assert found["ok"]["tcp_ms"] == {"count": 3, "p50": 2, "p95": 3, "max": 3}
+    assert found["failed"] == {"tcp_timeout": {"tcp_ms": {"count": 1, "p50": 5000, "p95": 5000, "max": 5000}}}
+    assert "network_path" in export["not_measured"]  # aucun sélecteur de chemin avant T-070
+
+
+def test_tcp_opened_before_a_noise_failure_does_not_hide_a_timeout():
+    m = Metrics(window=4)
+    for _ in range(20):
+        m.connection("direct", "handshake_closed", 0.5, 2)
+    m.connection("direct", "tcp_timeout", 5000)
+    found = m.export()["connections"]
+    assert found["failed"]["tcp_timeout"] == {"tcp_ms": {"count": 1, "p50": 5000, "p95": 5000, "max": 5000}}
+    assert found["failed"]["handshake_closed"]["tcp_ms"] == {"count": 4, "p50": 0.5, "p95": 0.5, "max": 0.5}
+    assert found["attempts"]["direct"]["handshake_closed"] == 20  # la fenêtre ne borne pas le total
 
 
 def alerts(outcomes=(), itl=(), ttft=(), gauges=None):

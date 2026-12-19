@@ -53,6 +53,32 @@ def test_unapproved_peer_never_starts_server(chain):
     assert err.value.code == ErrorCode.E_UNTRUSTED
 
 
+def test_diagnostics_count_direct_links_and_local_revocation(chain, monkeypatch):
+    def connections():
+        return chain.server.diagnostics()["connections"]
+
+    assert chain.call(user("x", 2))[0] == 200
+    found = connections()
+    assert set(found["attempts"]) == {"direct"} and set(found["attempts"]["direct"]) == {"ok"}
+    links = found["attempts"]["direct"]["ok"]
+    assert links >= 1 and found["ok"]["tcp_ms"]["count"] == found["ok"]["handshake_ms"]["count"] == links
+    assert found["fallback"] == "not_attempted"
+
+    def refuse(initiator):
+        raise P2PError(ErrorCode.E_UNTRUSTED, "révoqué")
+
+    route = chain.server.remote.route
+    object.__setattr__(route, "check", refuse)  # dataclass figée
+    try:
+        assert chain.refused(user("x", 2), 503, "E_UNTRUSTED")
+    finally:
+        object.__delattr__(route, "check")
+    assert connections()["attempts"] == {"direct": {"ok": links, "local_refused": 1}}
+    # Les durées sont écartées : leurs décimales peuvent contenir le port par hasard.
+    text = json.dumps(json.loads(json.dumps(chain.server.diagnostics()), parse_float=lambda x: 0))
+    assert "127.0.0.1" not in text and str(chain.server.remote.port) not in text
+
+
 class FakeChat:
     stop = frozenset([9])
 

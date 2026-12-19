@@ -359,7 +359,11 @@ class ChatServer(HTTPServer):
             yield from engine_tokens(self.engine, sid, prompt, count, params)
             return
         if self.remote is not None:
-            self.remote.route.check(True)  # pair révoqué : refus explicite avant tout calcul
+            try:
+                self.remote.route.check(True)  # pair révoqué : refus explicite avant tout calcul
+            except P2PError:
+                self.metrics.connection("direct", "local_refused")  # connect_agent ne sera pas appelé
+                raise
         # Le serveur traite une requête à la fois sur un lien neuf. La graine
         # détermine le flux PRF, y compris pour deux appels JSON et SSE identiques.
         sampling_sid = b"localapi" + params.seed.to_bytes(8, "little")
@@ -417,7 +421,8 @@ def start_pipeline(server, m1, cut, remote):
     else:
         remote.route.check(True)
         agent = AgentServer(socket.create_server((LOOPBACK, 0)),
-                            lambda sock: forward_agent(sock, remote.route, remote.host, remote.port, timeout))
+                            lambda sock: forward_agent(sock, remote.route, remote.host, remote.port, timeout,
+                                                       server.metrics.connection))
         stack.callback(agent.close)
         server.remote, server.agent, hop = remote, agent, agent.address
         link["privacy"] = remote.route.profile

@@ -1,0 +1,81 @@
+{
+  "tache": "T-324",
+  "portee": "LAN privé entre deux PC Windows, chemin direct, aucun repli tenté",
+  "python": "3.13.5",
+  "os": "Windows-11-10.0.26300-SP0",
+  "echauffement": 5,
+  "non_chronometre": "contrôles locaux de la route et chargement de Noise",
+  "cas": {
+    "connexion": {
+      "attempts": {
+        "direct": {
+          "ok": 200
+        }
+      },
+      "ok": {
+        "tcp_ms": {
+          "count": 200,
+          "p50": 14.688,
+          "p95": 19.814,
+          "max": 27.916
+        },
+        "handshake_ms": {
+          "count": 200,
+          "p50": 7.618,
+          "p95": 9.557,
+          "max": 15.582
+        }
+      },
+      "failed": {},
+      "fallback": "not_attempted",
+      "conforme": true
+    },
+    "refus_par_le_pair": {
+      "attempts": {
+        "direct": {
+          "handshake_closed": 20
+        }
+      },
+      "ok": {},
+      "failed": {
+        "handshake_closed": {
+          "tcp_ms": {
+            "count": 20,
+            "p50": 3.005,
+            "p95": 25.575,
+            "max": 25.827
+          },
+          "handshake_ms": {
+            "count": 20,
+            "p50": 0.446,
+            "p95": 3.932,
+            "max": 4.061
+          }
+        }
+      },
+      "fallback": "not_attempted",
+      "conforme": true
+    },
+    "port_sans_ecoute": {
+      "attempts": {
+        "direct": {
+          "tcp_timeout": 2
+        }
+      },
+      "ok": {},
+      "failed": {
+        "tcp_timeout": {
+          "tcp_ms": {
+            "count": 2,
+            "p50": 5005.562,
+            "p95": 5008.272,
+            "max": 5008.272
+          }
+        }
+      },
+      "fallback": "not_attempted",
+      "conforme": true
+    }
+  },
+  "conforme": true
+}

@@ -1,4 +1,6 @@
+import json
 import socket
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -7,8 +9,9 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
+from p2pinfer.diagnostics import Metrics
 from p2pinfer.errors import ErrorCode, P2PError
-from p2pinfer.lan import (Route, MEMBER, CONTRIBUTOR, DAY, issue, revoke_list,
+from p2pinfer.lan import (AgentServer, Route, MEMBER, CONTRIBUTOR, DAY, issue, revoke_list,
                           serve_agent, connect_agent, _Channel)
 from p2pinfer.model import ModelConfig
 from p2pinfer.pipeline_client import PipelineConfig, PipelineClient, reference_generate
@@ -73,6 +76,134 @@ def test_refuse_before_worker(pair, monkeypatch, case):
         with pytest.raises(P2PError) as err:
             f.result(5)
         assert err.value.code == ErrorCode.E_UNTRUSTED
+
+
+class Seen(list):
+    def __call__(self, *record):
+        self.append(record)
+
+
+def dial(route, port, timeout=3.0, host="127.0.0.1"):
+    """Une tentative observée : code levé (ou None) et relevé unique."""
+    seen, code = Seen(), None
+    try:
+        connect_agent(route, host, port, timeout, route.profile, seen).close()
+    except P2PError as exc:
+        code = exc.code
+    (record,) = seen  # exactement un relevé
+    assert record[0] == "direct"
+    return code, record[1], record[2] is not None, record[3] is not None
+
+
+@pytest.mark.parametrize("case", ["ok", "identity"])
+def test_observed_handshake_with_real_peer(pair, case):
+    client, server, lists = pair
+    if case == "identity":
+        server = replace(server, revocations=lambda: lists[2])
+    agent = AgentServer(socket.create_server(("127.0.0.1", 0)), lambda s: _Channel(s, server, False).recv(1))
+    try:
+        found = dial(client, agent.address[1])
+    finally:
+        agent.close()
+    # Côté client, le refus du pair n'est qu'une fermeture : jamais une panne TCP, jamais « ok ».
+    assert found == ((None, "ok", True, True) if case == "ok"
+                     else (ErrorCode.E_PEER_LOST, "handshake_closed", True, True))
+    if case == "identity":  # seul le pair connaît la cause
+        assert agent.outcomes == {"E_UNTRUSTED": 1}
+
+
+@pytest.mark.parametrize("reset", [False, True])
+def test_clean_close_and_reset_are_the_same_outcome(pair, monkeypatch, reset):
+    from p2pinfer import lan
+
+    def closed(*args):
+        if reset:
+            raise ConnectionResetError("203.0.113.77")
+        raise P2PError(ErrorCode.E_PEER_LOST, "lien agent fermé")
+
+    monkeypatch.setattr(lan, "_exact", closed)
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        assert dial(pair[0], listener.getsockname()[1]) == (ErrorCode.E_PEER_LOST, "handshake_closed", True, True)
+
+
+@pytest.mark.parametrize("error,outcome", [
+    (TimeoutError, "tcp_timeout"), (ConnectionRefusedError, "tcp_refused"), (socket.gaierror, "tcp_unreachable")])
+def test_tcp_failures_never_export_the_address(pair, monkeypatch, capfd, error, outcome):
+    host, port, metrics = "203.0.113.77", 54321, Metrics()
+
+    def fail(address, timeout):
+        raise error(f"échec vers {address}")
+
+    monkeypatch.setattr(socket, "create_connection", fail)
+    assert dial(pair[0], port, host=host) == (ErrorCode.E_PEER_LOST, outcome, True, False)
+    with pytest.raises(P2PError, match="^E_PEER_LOST") as err:
+        connect_agent(pair[0], host, port, 3, pair[0].profile, metrics.connection)
+    # Les durées sont écartées : leurs décimales peuvent contenir le port par hasard.
+    export = json.loads(json.dumps(metrics.export()), parse_float=lambda x: 0)
+    text = json.dumps(export) + str(err.value) + "".join(capfd.readouterr())
+    assert host not in text and str(port) not in text
+    assert metrics.export()["connections"]["attempts"] == {"direct": {outcome: 1}}
+
+
+def test_silent_and_forged_peers(pair):
+    with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
+        listener.settimeout(5)
+        port = listener.getsockname()[1]
+        assert dial(pair[0], port, 0.2) == (ErrorCode.E_PEER_LOST, "handshake_timeout", True, True)
+        listener.accept()[0].close()
+
+        def forge():
+            sock, _ = listener.accept()
+            with sock:
+                sock.settimeout(5)
+                sock.sendall(bytes(48))
+                while sock.recv(100):
+                    pass
+
+        f = pool.submit(forge)
+        assert dial(pair[0], port) == (ErrorCode.E_UNTRUSTED, "identity_refused", True, True)
+        f.result(5)
+
+
+def test_local_refusals_before_and_after_tcp(pair, monkeypatch):
+    client, _, lists = pair
+    original, opened = socket.create_connection, []
+
+    def revoked_meanwhile(*args, **kwargs):
+        opened.append(original(*args, **kwargs))
+        lists[0] = lists[1]
+        return opened[-1]
+
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        port = listener.getsockname()[1]
+        monkeypatch.setattr(socket, "create_connection", revoked_meanwhile)
+        # Révocation entre les deux contrôles : TCP établi, aucun octet Noise envoyé.
+        assert dial(client, port) == (ErrorCode.E_UNTRUSTED, "local_refused", True, False)
+        assert opened[0].fileno() == -1
+        assert dial(client, port) == (ErrorCode.E_UNTRUSTED, "local_refused", False, False)
+        assert len(opened) == 1
+
+
+def test_missing_lan_extra_is_not_a_network_failure(pair, monkeypatch):
+    monkeypatch.setitem(sys.modules, "noise.connection", None)
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        assert dial(pair[0], listener.getsockname()[1]) == (ErrorCode.E_UNSUPPORTED, "unsupported", True, False)
+
+
+def test_broken_observer_changes_nothing(pair):
+    client, server, lists = pair
+
+    def broken(*args):
+        raise RuntimeError("observateur défaillant")
+
+    agent = AgentServer(socket.create_server(("127.0.0.1", 0)), lambda s: _Channel(s, server, False).recv(1))
+    try:
+        connect_agent(client, *agent.address, 3, client.profile, broken).close()
+        lists[0] = lists[1]
+        with pytest.raises(P2PError, match="E_UNTRUSTED"):
+            connect_agent(client, *agent.address, 3, client.profile, broken)
+    finally:
+        agent.close()
 
 
 def test_large_records_and_tamper(pair):

@@ -139,7 +139,7 @@ def _exact(sock, n, deadline=None):
 class _Channel:
     """Flux adapté à Link. Les enregistrements Noise sont limités à 65 535 octets."""
 
-    def __init__(self, sock, route, initiator):
+    def __init__(self, sock, route, initiator, attempt=None):
         try:
             from noise.connection import NoiseConnection, Keypair
             from noise.exceptions import NoiseInvalidMessage
@@ -162,6 +162,8 @@ class _Channel:
             noise.set_as_initiator()
         else:
             noise.set_as_responder()
+        if attempt is not None:
+            attempt.enter("handshake")  # contrôles locaux terminés, rien n'a encore été envoyé
         noise.start_handshake()
         previous = sock.gettimeout()
         deadline = time.monotonic() + min(NEGOTIATION_S, NEGOTIATION_S if previous is None else previous)
@@ -220,20 +222,79 @@ class _Channel:
         self.sock.close()
 
 
-def connect_agent(route, host, port, timeout, profile):
+class _Attempt:
+    """Relevé d'une tentative sortante : phase atteinte et durées, jamais d'adresse ni de message (T-324)."""
+
+    def __init__(self):
+        self.phase, self.ms, self._since = "local", {}, 0.0
+
+    def enter(self, phase):
+        now = time.perf_counter()
+        if self.phase != "local":
+            self.ms[self.phase] = 1000 * (now - self._since)
+        self.phase, self._since = phase, now
+
+    def outcome(self, exc):
+        """Classe l'exception d'origine, avant que sa cause ne soit perdue dans ``E_PEER_LOST``."""
+        code = exc.code if isinstance(exc, P2PError) else None
+        if self.phase == "tcp":
+            if isinstance(exc, TimeoutError):
+                return "tcp_timeout"
+            if isinstance(exc, ConnectionRefusedError):
+                return "tcp_refused"
+            return "tcp_unreachable" if isinstance(exc, OSError) else "other"
+        # Un pair qui refuse l'identité ferme le lien. Selon les octets en attente, le client voit
+        # une fermeture propre ou une réinitialisation TCP : même issue, cause inconnue.
+        if isinstance(exc, ConnectionError) or code is ErrorCode.E_PEER_LOST:
+            return "handshake_closed"
+        if self.phase == "local":
+            return {ErrorCode.E_UNTRUSTED: "local_refused", ErrorCode.E_UNSUPPORTED: "unsupported"}.get(code, "other")
+        if isinstance(exc, TimeoutError):
+            return "handshake_timeout"
+        return "identity_refused" if code is ErrorCode.E_UNTRUSTED else "other"
+
+
+def connect_agent(route, host, port, timeout, profile, observer=None):
+    """Une seule tentative, directe, sans repli.
+
+    ``observer(chemin, issue, tcp_ms, handshake_ms)`` est appelé exactement une fois par tentative,
+    avec ``None`` pour une phase non atteinte. Il ne reçoit ni adresse ni exception, et sa propre
+    défaillance ne change pas le résultat de la connexion.
+    """
+    attempt, outcome = _Attempt(), "other"
+    try:
+        link = _dial(route, host, port, timeout, profile, attempt)
+        outcome = "ok"
+        return link
+    except BaseException as exc:
+        outcome = attempt.outcome(exc)
+        if isinstance(exc, OSError):
+            raise ProtocolError(ErrorCode.E_PEER_LOST, "agent inaccessible") from None
+        raise
+    finally:
+        attempt.enter("local")  # arrête le chronomètre de la phase interrompue
+        if observer is not None:
+            try:
+                observer("direct", outcome, attempt.ms.get("tcp"), attempt.ms.get("handshake"))
+            except Exception:
+                pass
+
+
+def _dial(route, host, port, timeout, profile, attempt):
     if not isinstance(route, Route) or profile is not route.profile:
         _deny("profil de route inattendu")
     route.check(True)
+    attempt.enter("tcp")
+    sock = socket.create_connection((host, port), timeout=min(timeout, NEGOTIATION_S))
+    attempt.enter("local")  # _Channel revérifie la route avant d'envoyer quoi que ce soit
     try:
-        sock = socket.create_connection((host, port), timeout=min(timeout, NEGOTIATION_S))
-        try:
-            sock.settimeout(timeout)
-            return Link(_Channel(sock, route, True))
-        except BaseException:
-            sock.close()
-            raise
-    except OSError:
-        raise ProtocolError(ErrorCode.E_PEER_LOST, "agent inaccessible") from None
+        sock.settimeout(timeout)
+        link = Link(_Channel(sock, route, True, attempt))
+        attempt.enter("local")
+        return link
+    except BaseException:
+        sock.close()
+        raise
 
 
 def serve_agent(sock, route, worker_port, timeout=30.0):
@@ -249,12 +310,12 @@ def serve_agent(sock, route, worker_port, timeout=30.0):
         _relay(remote, local, route, timeout)
 
 
-def forward_agent(sock, route, host, port, timeout=30.0):
+def forward_agent(sock, route, host, port, timeout=30.0, observer=None):
     """Entrée locale d'un étage amont, destination fixée par l'agent."""
     with sock:
         if sock.getsockname()[0] != LOOPBACK or sock.getpeername()[0] != LOOPBACK:
             _deny("entrée de worker non locale")
-        remote = connect_agent(route, host, port, timeout, route.profile)
+        remote = connect_agent(route, host, port, timeout, route.profile, observer)
         _relay(Link(sock), remote, route, timeout)
 
 

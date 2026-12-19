@@ -14,10 +14,17 @@ from dataclasses import asdict, dataclass
 
 from .errors import ErrorCode
 
-SCHEMA = 1
+SCHEMA = 2  # 2 : table « connections » (T-324)
 OUTCOMES = frozenset({"ok", "client_gone", "unauthorized", *(c.value for c in ErrorCode)})
 SERIES = ("ttft_ms", "itl_ms", "prompt_tokens", "completion_tokens")
 GAUGES = ("kv_reserved_bytes", "kv_sessions", "stages_reachable", "stages_expected", "start_ms")
+# Connexions vers un pair (T-324). Le produit ne connaît que le chemin direct et ne tente aucun repli :
+# relais et motif de repli seront ajoutés, avec une nouvelle version du schéma, par T-070.
+PATHS = ("direct",)
+FALLBACK = "not_attempted"
+CONNECTIONS = ("ok", "local_refused", "unsupported", "tcp_timeout", "tcp_refused", "tcp_unreachable",
+               "handshake_timeout", "handshake_closed", "identity_refused", "other")
+PHASES = ("tcp_ms", "handshake_ms")
 ALERTS = ("node_unavailable", "capacity_refused", "peer_refused", "repeated_errors", "itl_over_budget",
           "ttft_over_budget", "itl_degraded", "kv_not_released")
 # Alertes du §15.5 sans source locale : l'export le dit au lieu de laisser croire que tout va bien.
@@ -44,6 +51,14 @@ def percentile(values, q):
     return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
 
 
+def summary(values):
+    return {"count": len(values), "p50": percentile(values, 0.5), "p95": percentile(values, 0.95), "max": max(values)}
+
+
+def measure(value):
+    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+
 class Metrics:
     def __init__(self, thresholds=Thresholds(), window=2048, clock=time.monotonic):
         self.thresholds, self._clock, self._start = thresholds, clock, clock()
@@ -55,6 +70,9 @@ class Metrics:
         self._recent_ttft = deque(maxlen=thresholds.recent_requests)
         self._recent_itl = deque(maxlen=thresholds.recent_requests)
         self._window = window
+        self._attempts = {path: Counter() for path in PATHS}
+        # Durées rangées par issue : un TCP réussi avant un échec Noise ne dilue pas un délai TCP expiré.
+        self._phases = {label: {name: deque(maxlen=window) for name in PHASES} for label in CONNECTIONS}
 
     def outcome(self, label):
         if label not in OUTCOMES:
@@ -65,7 +83,7 @@ class Metrics:
                 self._recent.append(label)
 
     def observe(self, name, value):
-        if name not in SERIES or type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        if name not in SERIES or not measure(value):
             raise ValueError("mesure refusée")
         with self._lock:
             self._series[name].append(float(value))
@@ -75,6 +93,19 @@ class Metrics:
                 self._recent_itl.append(deque(maxlen=self._window))
             if name == "itl_ms":
                 self._recent_itl[-1].append(float(value))
+
+    def connection(self, path, outcome, tcp_ms=None, handshake_ms=None):
+        """Une tentative vers un pair. ``None`` : phase non atteinte."""
+        durations = (tcp_ms, handshake_ms)
+        if (path not in PATHS or outcome not in CONNECTIONS
+                or any(v is not None and not measure(v) for v in durations)
+                or (outcome == "ok" and None in durations)):
+            raise ValueError("connexion refusée")
+        with self._lock:
+            self._attempts[path][outcome] += 1
+            for name, value in zip(PHASES, durations):
+                if value is not None:
+                    self._phases[outcome][name].append(float(value))
 
     def timed(self, tokens):
         """Relève TTFT et ITL d'un flux de tokens, sans regarder leur valeur."""
@@ -107,30 +138,42 @@ class Metrics:
         """``gauges`` : état relevé au repos, hors génération."""
         gauges = dict(gauges or {})
         with self._lock:
-            series = {name: {"count": len(v), "p50": percentile(v, 0.5), "p95": percentile(v, 0.95), "max": max(v)}
-                      for name, v in self._series.items() if v}
+            series = {name: summary(v) for name, v in self._series.items() if v}
+            phases = {label: {name: summary(v) for name, v in kept.items() if v}
+                      for label, kept in self._phases.items()}
+            connections = {"attempts": {path: dict(c) for path, c in self._attempts.items() if c},
+                           "ok": phases.pop("ok"), "failed": {label: v for label, v in phases.items() if v},
+                           "fallback": FALLBACK}
             out = {"schema": SCHEMA, "uptime_s": self._clock() - self._start, "outcomes": dict(self._outcomes),
-                   "series": series, "gauges": gauges, "alerts": self._alerts(gauges),
+                   "series": series, "connections": connections, "gauges": gauges, "alerts": self._alerts(gauges),
                    "thresholds": asdict(self.thresholds), "not_measured": list(NOT_MEASURED)}
         return check_export(out)
 
 
 def check_export(value):
     """Refuse toute clé, tout texte ou tout type hors du schéma fermé."""
-    def number(x):
-        return type(x) in (int, float) and math.isfinite(x) and x >= 0
-
     def table(x, names):
-        return isinstance(x, dict) and set(x) <= set(names) and all(number(v) for v in x.values())
+        return isinstance(x, dict) and set(x) <= set(names) and all(measure(v) for v in x.values())
+
+    def summaries(x, names):
+        return (isinstance(x, dict) and set(x) <= set(names)
+                and all(table(v, ("count", "p50", "p95", "max")) for v in x.values()))
+
+    def links(x):
+        return (isinstance(x, dict) and set(x) == {"attempts", "ok", "failed", "fallback"}
+                and isinstance(x["attempts"], dict) and set(x["attempts"]) <= set(PATHS)
+                and all(table(v, CONNECTIONS) for v in x["attempts"].values())
+                and summaries(x["ok"], PHASES) and isinstance(x["failed"], dict)
+                and set(x["failed"]) <= set(CONNECTIONS) - {"ok"}
+                and all(summaries(v, PHASES) for v in x["failed"].values()) and x["fallback"] == FALLBACK)
 
     ok = (isinstance(value, dict)
-          and set(value) == {"schema", "uptime_s", "outcomes", "series", "gauges", "alerts", "thresholds",
-                             "not_measured"}
-          and value["schema"] == SCHEMA and number(value["uptime_s"])
+          and set(value) == {"schema", "uptime_s", "outcomes", "series", "connections", "gauges", "alerts",
+                             "thresholds", "not_measured"}
+          and value["schema"] == SCHEMA and measure(value["uptime_s"])
           and table(value["outcomes"], OUTCOMES) and table(value["gauges"], GAUGES)
           and table(value["thresholds"], Thresholds.__dataclass_fields__)
-          and isinstance(value["series"], dict) and set(value["series"]) <= set(SERIES)
-          and all(table(v, ("count", "p50", "p95", "max")) for v in value["series"].values())
+          and summaries(value["series"], SERIES) and links(value["connections"])
           and isinstance(value["alerts"], list) and set(value["alerts"]) <= set(ALERTS)
           and value["not_measured"] == list(NOT_MEASURED))
     if not ok:
