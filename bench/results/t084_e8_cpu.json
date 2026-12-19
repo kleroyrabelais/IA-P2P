@@ -1,0 +1,556 @@
+{
+  "manifest_sha256": "32b07a0d81fa35e231e535f1dae2e2685dc55919c86ee9acc4d39359c65a0be6",
+  "torch": "2.15.0+cu134",
+  "transformers": "4.57.6",
+  "seconds": 36.619,
+  "threads": 6,
+  "corpus": {
+    "synthetic": true,
+    "seed": 84,
+    "auxiliary": 24,
+    "evaluation": 24,
+    "length": 4,
+    "candidates": 24,
+    "limits": [
+      "closed_vocabulary",
+      "short_sequences",
+      "no_natural_language",
+      "semantic_proxy_only",
+      "no_profile_validation"
+    ]
+  },
+  "curve": [
+    {
+      "embedding": {
+        "exact": 1.0,
+        "partial": 1.0,
+        "semantic_proxy": 0.9999999403953552,
+        "attribute": 1.0
+      },
+      "centroid": {
+        "exact": 1.0,
+        "partial": 1.0,
+        "semantic_proxy": 0.9999999403953552,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.9583333134651184,
+        "partial": 1.0,
+        "semantic_proxy": 0.9875757098197937,
+        "attribute": 1.0
+      },
+      "centroid": {
+        "exact": 0.9791666865348816,
+        "partial": 1.0,
+        "semantic_proxy": 0.9999999403953552,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.875,
+        "partial": 1.0,
+        "semantic_proxy": 0.9457149505615234,
+        "attribute": 0.7916666865348816
+      },
+      "centroid": {
+        "exact": 0.7604166865348816,
+        "partial": 1.0,
+        "semantic_proxy": 0.9614134430885315,
+        "attribute": 0.7916666865348816
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.9166666865348816,
+        "partial": 1.0,
+        "semantic_proxy": 0.9775945544242859,
+        "attribute": 0.9583333134651184
+      },
+      "centroid": {
+        "exact": 0.75,
+        "partial": 1.0,
+        "semantic_proxy": 0.9432660937309265,
+        "attribute": 0.6666666865348816
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.7083333134651184,
+        "partial": 1.0,
+        "semantic_proxy": 0.9038326144218445,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2916666567325592,
+        "partial": 1.0,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.7083333134651184,
+        "partial": 1.0,
+        "semantic_proxy": 0.8934605121612549,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2916666567325592,
+        "partial": 1.0,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.6770833134651184,
+        "partial": 1.0,
+        "semantic_proxy": 0.8564897179603577,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2916666567325592,
+        "partial": 1.0,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.6354166865348816,
+        "partial": 0.9583333134651184,
+        "semantic_proxy": 0.8767452836036682,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2916666567325592,
+        "partial": 1.0,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.6145833134651184,
+        "partial": 1.0,
+        "semantic_proxy": 0.8775061964988708,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2916666567325592,
+        "partial": 1.0,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.5625,
+        "partial": 0.9583333134651184,
+        "semantic_proxy": 0.8719238638877869,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.3020833432674408,
+        "partial": 1.0,
+        "semantic_proxy": 0.6536993384361267,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.5520833134651184,
+        "partial": 1.0,
+        "semantic_proxy": 0.8446126580238342,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2916666567325592,
+        "partial": 1.0,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.5625,
+        "partial": 1.0,
+        "semantic_proxy": 0.8587870001792908,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.28125,
+        "partial": 0.9583333134651184,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.4791666567325592,
+        "partial": 1.0,
+        "semantic_proxy": 0.8284637331962585,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.28125,
+        "partial": 0.9583333134651184,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.40625,
+        "partial": 1.0,
+        "semantic_proxy": 0.818366289138794,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.28125,
+        "partial": 0.9583333134651184,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.4166666567325592,
+        "partial": 1.0,
+        "semantic_proxy": 0.807507336139679,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2708333432674408,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.375,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.7796853184700012,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2604166567325592,
+        "partial": 0.875,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.375,
+        "partial": 0.9583333134651184,
+        "semantic_proxy": 0.7741029858589172,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.25,
+        "partial": 0.8333333134651184,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.3645833432674408,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.7747197151184082,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.25,
+        "partial": 0.8333333134651184,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.3645833432674408,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.7684526443481445,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.25,
+        "partial": 0.8333333134651184,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.3541666567325592,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.7550269961357117,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2395833283662796,
+        "partial": 0.8333333134651184,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.3541666567325592,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.7612686157226562,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.2395833283662796,
+        "partial": 0.8333333134651184,
+        "semantic_proxy": 0.6496866345405579,
+        "attribute": 1.0
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.3958333432674408,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.7723598480224609,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.1666666716337204,
+        "partial": 0.5416666865348816,
+        "semantic_proxy": 0.6189649701118469,
+        "attribute": 0.8333333134651184
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.4166666567325592,
+        "partial": 0.875,
+        "semantic_proxy": 0.7332671284675598,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.0729166641831398,
+        "partial": 0.25,
+        "semantic_proxy": 0.5786218643188477,
+        "attribute": 0.6666666865348816
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.3854166567325592,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.7310542464256287,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.0729166641831398,
+        "partial": 0.25,
+        "semantic_proxy": 0.5786218643188477,
+        "attribute": 0.6666666865348816
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.3125,
+        "partial": 0.9166666865348816,
+        "semantic_proxy": 0.7350282669067383,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.0729166641831398,
+        "partial": 0.25,
+        "semantic_proxy": 0.5786218643188477,
+        "attribute": 0.6666666865348816
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.2291666716337204,
+        "partial": 0.7083333134651184,
+        "semantic_proxy": 0.6693694591522217,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.0729166641831398,
+        "partial": 0.25,
+        "semantic_proxy": 0.5786218643188477,
+        "attribute": 0.6666666865348816
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.1458333283662796,
+        "partial": 0.5416666865348816,
+        "semantic_proxy": 0.5844500660896301,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.0729166641831398,
+        "partial": 0.25,
+        "semantic_proxy": 0.5786218643188477,
+        "attribute": 0.6666666865348816
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.1041666641831398,
+        "partial": 0.4166666567325592,
+        "semantic_proxy": 0.5416315197944641,
+        "attribute": 0.3333333432674408
+      },
+      "centroid": {
+        "exact": 0.1041666641831398,
+        "partial": 0.3333333432674408,
+        "semantic_proxy": 0.5927927494049072,
+        "attribute": 0.625
+      }
+    },
+    {
+      "embedding": {
+        "exact": 0.2604166567325592,
+        "partial": 0.75,
+        "semantic_proxy": 0.8138449192047119,
+        "attribute": 0.875
+      },
+      "centroid": {
+        "exact": 0.6458333134651184,
+        "partial": 0.9583333134651184,
+        "semantic_proxy": 0.9292283058166504,
+        "attribute": 1.0
+      }
+    }
+  ],
+  "remote_curve_indices": {
+    "PUBLIC": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ],
+    "PRIVATE": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      25,
+      26,
+      27,
+      null
+    ],
+    "TRUSTED": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      25,
+      26,
+      27,
+      null
+    ],
+    "LOCAL": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  }
+}
