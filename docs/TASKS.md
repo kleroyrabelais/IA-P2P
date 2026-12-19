@@ -109,7 +109,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-070 | H | WP6 | Sélectionner chemin direct ou relais authentifié avec temporisation et repli explicite entre NAT | §7 | À FAIRE · Lots T-324, T-325 |
 | T-071 | H | WP6 | Réguler les flux concurrents sous saturation, mesurer RTT en charge et équité par session | §7 | FAIT (Codex) — API FairPacer et [banc LAN](regulation.md) sur deux PC, trois flux à 20 Mbit/s au total, Jain médian ≥ 0,99997 dans les deux sens · Lots T-326, T-327 |
 | T-072 | H | WP7 | Calibrer hors ligne les canaux par révision, séparer corpus de calibration et de contrôle, versionner le profil signé | §9.8 | FAIT (Codex) — Module calibration, contrôle disjoint sur moteur dev. KL 0,00005009, voir calibration.md. · Lots T-328, T-329, T-330, T-331 |
-| T-073 | H | WP3 | Négocier le codec de Prefill validé, vérifier l’accord des deux pairs et le refus des modes inconnus | §7 | EN COURS (Codex) · Lots T-332, T-333 |
+| T-073 | H | WP3 | Négocier le codec de Prefill validé, vérifier l’accord des deux pairs et le refus des modes inconnus | §7 | FAIT (Codex) — Module codec_negotiation sur banc LAN, 28 628 octets économisés par activation. Intégration worker conditionnée à T-042. · Lots T-332, T-333 |
 | T-074 | H | WP5 | Brancher la sélection de route sur plans et baux réels, comparer coût prévu et observé sans migration en plein token | §8.2 | FAIT (Codex) — API admitted_route et RouteCursor, [deux plans CPU sous baux réels](choix-route.md), classement confirmé · Lots T-334, T-335 |
 | T-075 | H | WP7 | Découper le Prefill sous crédits, prouver équivalence et absence de famine du Decode | §9.3 | FAIT (Codex) — API ChunkQueue locale, crédits et annulation testés. Mesures CPU avec T-076. · Lots T-336, T-337 |
 | T-076 | H | WP7 | Ordonnancer les micro-lots avec files bornées et annulation par session, requalifier la classe numérique | §9.3 | FAIT (Codex) — API MixedEngine.forward_batch, classe CPU packed-v1. Attente maximale après calibration 39,70 ms, voir micro-lots.md. · Lots T-338, T-339 |
@@ -176,8 +176,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-329 | L | WP7 | Tester le rejet des corpus qui se recouvrent et des profils d’une autre révision | T-072 · §9.8 | FAIT (Codex) — T-328 |
 | T-330 | M | WP7 | Automatiser le calcul KL et perplexité par profil avec seuils fixés avant contrôle | T-072 · §9.8 | FAIT (Codex) — T-328 |
 | T-331 | L | WP7 | Documenter les paramètres reproductibles du banc et la lecture du verdict de qualité | T-072 · §9.8 | FAIT (Codex) — T-330 |
-| T-332 | M | WP3 | Relier la décision du codec au résultat de négociation et tracer les octets économisés | T-073 · §7 | EN COURS (Codex) — T-042 et T-072 |
-| T-333 | L | WP3 | Tester le désaccord de profil, le Decode compressé et les capacités inconnues | T-073 · §7 | EN COURS (Codex) — T-332 |
+| T-332 | M | WP3 | Relier la décision du codec au résultat de négociation et tracer les octets économisés | T-073 · §7 | FAIT (Codex) — T-042 et T-072 |
+| T-333 | L | WP3 | Tester le désaccord de profil, le Decode compressé et les capacités inconnues | T-073 · §7 | FAIT (Codex) — T-332 |
 | T-334 | M | WP5 | Adapter les estimations T_ready et les budgets des plans au sélecteur interactif | T-074 · §8.2 | FAIT (Codex) — T-059 et T-067 |
 | T-335 | L | WP5 | Ajouter des cas de route froide, seuil exact de 15 % et refus de migration en plein token | T-074 · §8.2 | FAIT (Codex) — T-334 |
 | T-336 | M | WP7 | Mesurer le temps d’attente du Decode selon la taille de bloc et les crédits disponibles | T-075 · §9.3 | FAIT (Codex) — T-045 et règles de découpe |

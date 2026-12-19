@@ -1,0 +1,12 @@
+{
+  "mode": "INT8_MIXED",
+  "profile_sha256": "c9c5d7cbe129759222827fe7e93f731dde7e0a7afb3bebd2e270891b981b8357",
+  "quality_passed": true,
+  "modeled_bps": 20000000,
+  "encode_ns": 77200,
+  "decode_ns": 154900,
+  "baseline_bytes": 65536,
+  "negotiated_bytes": 36908,
+  "saved_bytes": 28628,
+  "both_verified": true
+}
