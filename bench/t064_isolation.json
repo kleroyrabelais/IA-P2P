@@ -1,0 +1,48 @@
+{
+  "windows": {
+    "environment": "Windows x64, CPython 3.13",
+    "exit": 0,
+    "observed": {
+      "accepted": false,
+      "appcontainer": true,
+      "cache": 0,
+      "capabilities": 0,
+      "cleanup": true,
+      "connect": "timeout",
+      "cpu": 38,
+      "read": 13,
+      "socket": 0,
+      "write": 13
+    }
+  },
+  "linux": {
+    "environment": "Ubuntu WSL2 6.18.58.1-microsoft-standard-WSL2 x86_64",
+    "exit": 0,
+    "observed": {
+      "cache": 0,
+      "cleanup": true,
+      "connect": 1,
+      "cpu": 38,
+      "landlock_abi": 7,
+      "read": 13,
+      "socket": 1,
+      "write": 13,
+      "accepted": false
+    }
+  },
+  "superseded_windows_impersonation": {
+    "environment": "Windows x64, CPython 3.13",
+    "exit": 1,
+    "observed": {
+      "cache": 0,
+      "cleanup": true,
+      "connect": 0,
+      "cpu": 38,
+      "read": 13,
+      "refused": true,
+      "restricted": true,
+      "socket": 0,
+      "write": 13
+    }
+  }
+}
