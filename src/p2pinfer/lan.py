@@ -6,6 +6,7 @@ déclaré par le réseau ne sert à choisir une clé ou une politique locale.
 from __future__ import annotations
 
 import socket
+import errno
 import struct
 import threading
 import time
@@ -20,6 +21,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from p2pinfer.errors import ErrorCode, P2PError, ProtocolError
 from p2pinfer.protocol import MessageType, PrivacyProfile
 from p2pinfer.worker import Link, LOOPBACK
+from p2pinfer.relay import Relay, duration, endpoint
 
 DAY = 86400
 NEGOTIATION_S = 5.0  # borne de la connexion, puis de toute la négociation Noise
@@ -254,38 +256,66 @@ class _Attempt:
         return "identity_refused" if code is ErrorCode.E_UNTRUSTED else "other"
 
 
-def connect_agent(route, host, port, timeout, profile, observer=None):
-    """Une seule tentative, directe, sans repli.
+def connect_agent(route, host, port, timeout, profile, observer=None, *, relay: Relay | None = None):
+    """Direct puis au plus un repli TCP explicite, avant toute négociation.
 
     ``observer(chemin, issue, tcp_ms, handshake_ms)`` est appelé exactement une fois par tentative,
     avec ``None`` pour une phase non atteinte. Il ne reçoit ni adresse ni exception, et sa propre
-    défaillance ne change pas le résultat de la connexion.
+    défaillance ne change pas le résultat de la connexion. Pour le relais seul,
+    un cinquième argument indique le motif TCP. Les deux adresses sont numériques en mode repli.
     """
-    attempt, outcome = _Attempt(), "other"
+    if relay is not None:
+        if not isinstance(relay, Relay):
+            raise ProtocolError(ErrorCode.E_MALFORMED, "configuration de relais invalide")
+        host, port = endpoint(host, port)
+        duration(timeout)
+        if (host, port) == endpoint(relay.host, relay.port):
+            raise ProtocolError(ErrorCode.E_MALFORMED, "chemins identiques")
+    reason = None
+    for path in ("direct", "relay"):
+        attempt = _Attempt()
+        budget = timeout
+        if relay is not None:
+            budget = min(timeout, relay.direct_tcp_s if path == "direct" else relay.relay_tcp_s)
+        try:
+            return _connect_once(route, host, port, timeout, profile, observer, attempt, path, reason, budget)
+        except ProtocolError as exc:
+            if relay is None or reason is not None or exc.code != ErrorCode.E_PEER_LOST or not attempt.retry:
+                raise
+            reason = attempt.retry
+            host, port = relay.host, relay.port
+
+
+def _connect_once(route, host, port, timeout, profile, observer, attempt, path, reason, budget):
+    outcome, attempt.retry = "other", None
     try:
-        link = _dial(route, host, port, timeout, profile, attempt)
+        link = _dial(route, host, port, timeout, profile, attempt, budget)
         outcome = "ok"
         return link
     except BaseException as exc:
         outcome = attempt.outcome(exc)
         if isinstance(exc, OSError):
+            if attempt.phase == "tcp" and (isinstance(exc, (TimeoutError, ConnectionRefusedError))
+                    or exc.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH)):
+                attempt.retry = outcome
             raise ProtocolError(ErrorCode.E_PEER_LOST, "agent inaccessible") from None
         raise
     finally:
         attempt.enter("local")  # arrête le chronomètre de la phase interrompue
         if observer is not None:
             try:
-                observer("direct", outcome, attempt.ms.get("tcp"), attempt.ms.get("handshake"))
+                args = (path, outcome, attempt.ms.get("tcp"), attempt.ms.get("handshake"))
+                observer(*args) if reason is None else observer(*args, reason)
             except Exception:
                 pass
 
 
-def _dial(route, host, port, timeout, profile, attempt):
+def _dial(route, host, port, timeout, profile, attempt, budget):
     if not isinstance(route, Route) or profile is not route.profile:
         _deny("profil de route inattendu")
     route.check(True)
     attempt.enter("tcp")
-    sock = socket.create_connection((host, port), timeout=min(timeout, NEGOTIATION_S))
+    sock = socket.create_connection((host, port), timeout=min(budget, NEGOTIATION_S))
     attempt.enter("local")  # _Channel revérifie la route avant d'envoyer quoi que ce soit
     try:
         sock.settimeout(timeout)
@@ -310,12 +340,12 @@ def serve_agent(sock, route, worker_port, timeout=30.0):
         _relay(remote, local, route, timeout)
 
 
-def forward_agent(sock, route, host, port, timeout=30.0, observer=None):
+def forward_agent(sock, route, host, port, timeout=30.0, observer=None, *, relay=None):
     """Entrée locale d'un étage amont, destination fixée par l'agent."""
     with sock:
         if sock.getsockname()[0] != LOOPBACK or sock.getpeername()[0] != LOOPBACK:
             _deny("entrée de worker non locale")
-        remote = connect_agent(route, host, port, timeout, route.profile, observer)
+        remote = connect_agent(route, host, port, timeout, route.profile, observer, relay=relay)
         _relay(Link(sock), remote, route, timeout)
 
 

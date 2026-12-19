@@ -14,13 +14,12 @@ from dataclasses import asdict, dataclass
 
 from .errors import ErrorCode
 
-SCHEMA = 2  # 2 : table « connections » (T-324)
+SCHEMA = 3  # T-070 : motifs et phases du relais
 OUTCOMES = frozenset({"ok", "client_gone", "unauthorized", *(c.value for c in ErrorCode)})
 SERIES = ("ttft_ms", "itl_ms", "prompt_tokens", "completion_tokens")
 GAUGES = ("kv_reserved_bytes", "kv_sessions", "stages_reachable", "stages_expected", "start_ms")
-# Connexions vers un pair (T-324). Le produit ne connaît que le chemin direct et ne tente aucun repli :
-# relais et motif de repli seront ajoutés, avec une nouvelle version du schéma, par T-070.
-PATHS = ("direct",)
+PATHS = ("direct", "relay")
+REASONS = ("tcp_timeout", "tcp_refused", "tcp_unreachable")
 FALLBACK = "not_attempted"
 CONNECTIONS = ("ok", "local_refused", "unsupported", "tcp_timeout", "tcp_refused", "tcp_unreachable",
                "handshake_timeout", "handshake_closed", "identity_refused", "other")
@@ -72,7 +71,9 @@ class Metrics:
         self._window = window
         self._attempts = {path: Counter() for path in PATHS}
         # Durées rangées par issue : un TCP réussi avant un échec Noise ne dilue pas un délai TCP expiré.
-        self._phases = {label: {name: deque(maxlen=window) for name in PHASES} for label in CONNECTIONS}
+        self._fallback = Counter()
+        self._phases = {path: {label: {name: deque(maxlen=window) for name in PHASES}
+                               for label in CONNECTIONS} for path in PATHS}
 
     def outcome(self, label):
         if label not in OUTCOMES:
@@ -94,18 +95,21 @@ class Metrics:
             if name == "itl_ms":
                 self._recent_itl[-1].append(float(value))
 
-    def connection(self, path, outcome, tcp_ms=None, handshake_ms=None):
+    def connection(self, path, outcome, tcp_ms=None, handshake_ms=None, reason=None):
         """Une tentative vers un pair. ``None`` : phase non atteinte."""
         durations = (tcp_ms, handshake_ms)
         if (path not in PATHS or outcome not in CONNECTIONS
+                or (reason not in REASONS if path == "relay" else reason is not None)
                 or any(v is not None and not measure(v) for v in durations)
                 or (outcome == "ok" and None in durations)):
             raise ValueError("connexion refusée")
         with self._lock:
             self._attempts[path][outcome] += 1
+            if reason is not None:
+                self._fallback[reason] += 1
             for name, value in zip(PHASES, durations):
                 if value is not None:
-                    self._phases[outcome][name].append(float(value))
+                    self._phases[path][outcome][name].append(float(value))
 
     def timed(self, tokens):
         """Relève TTFT et ITL d'un flux de tokens, sans regarder leur valeur."""
@@ -139,11 +143,15 @@ class Metrics:
         gauges = dict(gauges or {})
         with self._lock:
             series = {name: summary(v) for name, v in self._series.items() if v}
-            phases = {label: {name: summary(v) for name, v in kept.items() if v}
-                      for label, kept in self._phases.items()}
+            def timings(path):
+                phases = {label: {name: summary(v) for name, v in kept.items() if v}
+                          for label, kept in self._phases[path].items()}
+                return {"ok": phases.pop("ok"), "failed": {label: v for label, v in phases.items() if v}}
+
             connections = {"attempts": {path: dict(c) for path, c in self._attempts.items() if c},
-                           "ok": phases.pop("ok"), "failed": {label: v for label, v in phases.items() if v},
-                           "fallback": FALLBACK}
+                           **timings("direct"), "fallback": dict(self._fallback) or FALLBACK}
+            if self._fallback:
+                connections["relay"] = timings("relay")
             out = {"schema": SCHEMA, "uptime_s": self._clock() - self._start, "outcomes": dict(self._outcomes),
                    "series": series, "connections": connections, "gauges": gauges, "alerts": self._alerts(gauges),
                    "thresholds": asdict(self.thresholds), "not_measured": list(NOT_MEASURED)}
@@ -159,13 +167,26 @@ def check_export(value):
         return (isinstance(x, dict) and set(x) <= set(names)
                 and all(table(v, ("count", "p50", "p95", "max")) for v in x.values()))
 
-    def links(x):
-        return (isinstance(x, dict) and set(x) == {"attempts", "ok", "failed", "fallback"}
-                and isinstance(x["attempts"], dict) and set(x["attempts"]) <= set(PATHS)
-                and all(table(v, CONNECTIONS) for v in x["attempts"].values())
-                and summaries(x["ok"], PHASES) and isinstance(x["failed"], dict)
+    def timings(x):
+        return (summaries(x["ok"], PHASES) and isinstance(x["failed"], dict)
                 and set(x["failed"]) <= set(CONNECTIONS) - {"ok"}
-                and all(summaries(v, PHASES) for v in x["failed"].values()) and x["fallback"] == FALLBACK)
+                and all(summaries(v, PHASES) for v in x["failed"].values()))
+
+    def links(x):
+        if not isinstance(x, dict) or not isinstance(x.get("attempts"), dict):
+            return False
+        attempts = x["attempts"]
+        keys = {"attempts", "ok", "failed", "fallback"}
+        if "relay" in attempts:
+            keys.add("relay")
+        if (set(x) != keys or not set(attempts) <= set(PATHS) or not timings(x)
+                or not all(table(v, CONNECTIONS) for v in attempts.values())):
+            return False
+        if "relay" not in attempts:
+            return x["fallback"] == FALLBACK
+        return (isinstance(x["relay"], dict) and set(x["relay"]) == {"ok", "failed"}
+                and timings(x["relay"]) and table(x["fallback"], REASONS)
+                and sum(x["fallback"].values()) == sum(attempts["relay"].values()) > 0)
 
     ok = (isinstance(value, dict)
           and set(value) == {"schema", "uptime_s", "outcomes", "series", "connections", "gauges", "alerts",

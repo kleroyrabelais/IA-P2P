@@ -1,0 +1,88 @@
+{
+  "scope": "CPU TCP IPv4 loopback Noise KK, no NAT",
+  "warmup_per_path": 2,
+  "echo_bytes": 4096,
+  "direct_tcp_budget_ms": 50,
+  "cases": {
+    "direct": {
+      "connect_ms": {
+        "count": 30,
+        "p50": 2.5817999994615093,
+        "p95": 18.967899999552174,
+        "max": 24.917400001868373
+      },
+      "connections": {
+        "attempts": {
+          "direct": {
+            "ok": 30
+          }
+        },
+        "ok": {
+          "tcp_ms": {
+            "count": 30,
+            "p50": 0.33289999919361435,
+            "p95": 17.41749999928288,
+            "max": 23.053999997500796
+          },
+          "handshake_ms": {
+            "count": 30,
+            "p50": 1.5846000023884699,
+            "p95": 1.8921999981103,
+            "max": 2.1471000000019558
+          }
+        },
+        "failed": {},
+        "fallback": "not_attempted"
+      }
+    },
+    "relay": {
+      "connect_ms": {
+        "count": 30,
+        "p50": 61.496999998780666,
+        "p95": 73.83939999999711,
+        "max": 74.7293999993417
+      },
+      "connections": {
+        "attempts": {
+          "direct": {
+            "tcp_timeout": 30
+          },
+          "relay": {
+            "ok": 30
+          }
+        },
+        "ok": {},
+        "failed": {
+          "tcp_timeout": {
+            "tcp_ms": {
+              "count": 30,
+              "p50": 56.86449999848264,
+              "p95": 58.95599999712431,
+              "max": 59.34200000046985
+            }
+          }
+        },
+        "fallback": {
+          "tcp_timeout": 30
+        },
+        "relay": {
+          "ok": {
+            "tcp_ms": {
+              "count": 30,
+              "p50": 0.41590000182623044,
+              "p95": 0.5932000021857675,
+              "max": 0.6085999993956648
+            },
+            "handshake_ms": {
+              "count": 30,
+              "p50": 2.9431000002659857,
+              "p95": 15.524499998718966,
+              "max": 16.22049999787123
+            }
+          },
+          "failed": {}
+        }
+      }
+    }
+  }
+}
