@@ -12,7 +12,7 @@ import torch
 
 from bench.e1_m1_qwen import context_report, measure_run_m1, schedule, verdict
 from bench.m1_common import (QWEN_VOCAB, deterministic_cuda, dump_compact, e2_module,
-                             gpu_state, ids_sha256, provenance, random_prompt)
+                             file_sha256, gpu_state, ids_sha256, provenance, random_prompt)
 from bench.t052_kv import send_layer
 from p2pinfer.qwen_m1 import _cache
 from p2pinfer.sampling import SamplingParams, sample_option_a
@@ -76,6 +76,9 @@ class DecodeGraph:
     def clear(self):
         self.cache.reset()
         self.token.zero_()
+        for _, logits in self.steps:
+            logits.zero_()
+        self.cursor = self.n
 
 
 def copy_prefix(source, target, n):
@@ -145,7 +148,7 @@ def run(folder, paired_path=None):
     prompt = random_prompt(max(CONTEXTS), QWEN_VOCAB, SEED)
     info = provenance(folder)
     info.update(task="T-052", experiment="E1-static", engine="hf-qwen2-static-cuda-graph",
-                torch_threads=torch.get_num_threads(),
+                torch_threads=torch.get_num_threads(), bench_sha256=file_sha256(Path(__file__)),
                 numerical_class="bf16-eager-static-graph-notf32-deterministic-b1",
                 prompt=dict(kind="ids uniformes (graine)", length=len(prompt), sha256=ids_sha256(prompt)),
                 generated_tokens=COUNT, seed=SEED, runs_per_context=RUNS, warmup_per_context=WARMUP,

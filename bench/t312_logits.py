@@ -67,7 +67,8 @@ def greedy(logits, n):
 
 def compare(actual, expected, n):
     """Compare les octets de chaque position. Les deux verdicts sont indépendants."""
-    if (actual.shape != expected.shape or actual.ndim != 2 or actual.shape[0] <= n
+    if (type(n) is not int or n <= 0 or actual.shape != expected.shape or actual.ndim != 2
+            or actual.shape[0] <= n or not actual.shape[1]
             or actual.dtype != torch.bfloat16 or expected.dtype != torch.bfloat16):
         raise ValueError("passages de formes ou dtypes incompatibles")
     if not torch.isfinite(actual).all() or not torch.isfinite(expected).all():
@@ -193,6 +194,9 @@ class StageGraph:
         for layer in self.cache.layers:
             layer.crop(length)
         self.input.zero_()
+        # Aucune sortie n'est nécessaire au rejeu suivant, même si le KV est conservé.
+        for _, out in self.steps:
+            out.zero_()
 
     def clear(self):
         self.crop(0)
@@ -232,7 +236,7 @@ class GraphPipeline:
         self.cancelled.set()
 
     def release(self):
-        """Fin de session : purge du KV, réservation et graphes conservés pour la suivante."""
+        """Purge KV, entrées et sorties en conservant les adresses capturées."""
         for stage in self.stages:
             stage.clear()
         self.cursor = 0
@@ -242,12 +246,22 @@ class GraphPipeline:
 def run_session(pipe, prompt, tokens=None):
     """Prefill puis Decode. Sans ``tokens``, suit ses propres choix gloutons (témoin)."""
     n = len(prompt)
+    if not n or (tokens is not None and len(tokens) != STEPS + 1):
+        raise ValueError("passage incomplet")
+
+    def checked_step(ids):
+        out = pipe.step(torch.tensor(ids))
+        # L'affectation PyTorch seule autorise la diffusion et les conversions implicites.
+        if out.shape != (len(ids), QWEN_VOCAB) or out.dtype != torch.bfloat16:
+            raise ValueError("sortie logits incompatible")
+        return out
+
     logits = torch.empty((n + STEPS, QWEN_VOCAB), dtype=torch.bfloat16)
-    logits[:n] = pipe.step(torch.tensor(prompt))
+    logits[:n] = checked_step(prompt)
     params = SamplingParams(temperature=0.0, seed=SEED)
     for i in range(STEPS):
         token = tokens[i] if tokens else sample_option_a(logits[n + i - 1], params, bytes(16), i)
-        logits[n + i] = pipe.step(torch.tensor([token]))[0]
+        logits[n + i] = checked_step([token])[0]
     return logits
 
 
@@ -381,18 +395,31 @@ def measure_eager(engines, prompt, tokens):
                                        abort_between_layers=[t[2] for t in aborts])
 
 
+class AuditedGraphPipeline(GraphPipeline):
+    """Comptages après chaque libération, hors latence d'annulation."""
+
+    def __init__(self, stages, capacity):
+        super().__init__(stages, capacity)
+        self.residuals = []
+
+    def release(self):
+        super().release()
+        self.residuals.append([
+            sum(bool(s.input.count_nonzero()) for s in self.stages),
+            sum(bool(out.count_nonzero()) for s in self.stages for _, out in s.steps),
+        ])
+
+
 def measure_graph(engines, prompt, tokens):
     n, phases = len(prompt), dict(before=trimmed())
     start = perf_counter()
     stages = [StageGraph(e.model, e.spec.start, e.spec.end, n, STEPS) for e in engines]
     capture = perf_counter() - start
-    pipe = GraphPipeline(stages, n + STEPS)
+    pipe = AuditedGraphPipeline(stages, n + STEPS)
     logits = run_session(pipe, prompt, tokens)
     pipe.release()
     phases["captured_trimmed"] = trimmed(pipe)
     trials = [cancel_session(pipe, prompt, tokens, graph_trigger) for _ in range(CANCELS)]
-    # La purge vise le KV et l'entrée. Les sorties statiques gardent le dernier rejeu.
-    residual = sum(bool(out.count_nonzero()) for s in stages for _, out in s.steps)
     phases.update(trials[0][0], released=snapshot(pipe), released_trimmed=trimmed(pipe))
     again = run_session(pipe, prompt, tokens)
     pipe.release()
@@ -406,6 +433,8 @@ def measure_graph(engines, prompt, tokens):
     idle = phases["captured_trimmed"]
     checks["allocated_restored"] = phases["released"][0] == idle[0] == phases["final_trimmed"][0]
     checks["reserved_restored"] = phases["released_trimmed"][1] == idle[1] == phases["final_trimmed"][1]
+    residuals = pipe.residuals
+    checks["static_zeroed"] = all(pair == [0, 0] for pair in residuals)
     del pipe, stages
     phases["destroyed_trimmed"] = trimmed()
     checks["allocated_after_destroy"] = phases["destroyed_trimmed"][0] == phases["before"][0]
@@ -413,7 +442,8 @@ def measure_graph(engines, prompt, tokens):
     return logits, again, control, dict(phases=phases, checks=checks, cancel=[t[2] for t in trials],
                                capture_s=capture,
                                device_residual=phases["destroyed_trimmed"][2] - phases["before"][2], static_outputs=STEPS * len(engines),
-                               static_outputs_nonzero_after_release=residual)
+                               release_nonzero=residuals,
+                               static_outputs_nonzero_after_release=max(pair[1] for pair in residuals))
 
 
 @torch.inference_mode()
