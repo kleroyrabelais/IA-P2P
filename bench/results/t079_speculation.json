@@ -1,0 +1,305 @@
+{
+  "cpu_threads": 1,
+  "torch": "2.15.0+cu134",
+  "model_seed": 79,
+  "distribution": {
+    "simple": [
+      {
+        "n": 10000,
+        "chi2": 10.566090567967986,
+        "df": 7,
+        "threshold": 24.322,
+        "passed": true
+      },
+      {
+        "n": 10000,
+        "chi2": 6.777167112491377,
+        "df": 7,
+        "threshold": 24.322,
+        "passed": true
+      }
+    ],
+    "tree": [
+      {
+        "n": 10000,
+        "chi2": 4.916011792378078,
+        "df": 7,
+        "threshold": 24.322,
+        "passed": true
+      },
+      {
+        "n": 10000,
+        "chi2": 6.970723609670497,
+        "df": 7,
+        "threshold": 24.322,
+        "passed": true
+      }
+    ]
+  },
+  "baseline": {
+    "depth": 0,
+    "branches": 0,
+    "rounds": 640,
+    "tokens": 640,
+    "tokens_s": 1338.8191461009894,
+    "draft_ms": 0.00042421911530254874,
+    "verify_ms": 0.7465026551471965,
+    "alpha": null,
+    "accepted": 0,
+    "hits_by_depth": [],
+    "misses_by_depth": [],
+    "rejected_rows": 0,
+    "switches": 0,
+    "passes": 640,
+    "peak_length": 66,
+    "peak_live_bytes": 25344,
+    "reserved_bytes": 49152
+  },
+  "profiles": [
+    {
+      "depth": 1,
+      "branches": 0,
+      "rounds": 532,
+      "tokens": 641,
+      "tokens_s": 1298.5287130483723,
+      "draft_ms": 0.0005137216132589357,
+      "verify_ms": 0.9273727439979399,
+      "alpha": 0.20488721804511278,
+      "accepted": 109,
+      "hits_by_depth": [
+        109
+      ],
+      "misses_by_depth": [
+        423
+      ],
+      "rejected_rows": 423,
+      "switches": 0,
+      "passes": 532,
+      "peak_length": 67,
+      "peak_live_bytes": 25728,
+      "reserved_bytes": 49152,
+      "gain": 0.9699059927773263,
+      "eligible": false
+    },
+    {
+      "depth": 2,
+      "branches": 0,
+      "rounds": 492,
+      "tokens": 640,
+      "tokens_s": 1532.0614986954113,
+      "draft_ms": 0.0004831300925357434,
+      "verify_ms": 0.8485774391063875,
+      "alpha": 0.24749163879598662,
+      "accepted": 148,
+      "hits_by_depth": [
+        106,
+        42
+      ],
+      "misses_by_depth": [
+        386,
+        64
+      ],
+      "rejected_rows": 836,
+      "switches": 0,
+      "passes": 492,
+      "peak_length": 68,
+      "peak_live_bytes": 26112,
+      "reserved_bytes": 49152,
+      "gain": 1.1443379063984833,
+      "eligible": true
+    },
+    {
+      "depth": 4,
+      "branches": 0,
+      "rounds": 468,
+      "tokens": 640,
+      "tokens_s": 1431.9762068345215,
+      "draft_ms": 0.0005153841866403181,
+      "verify_ms": 0.954473505289648,
+      "alpha": 0.27564102564102566,
+      "accepted": 172,
+      "hits_by_depth": [
+        99,
+        39,
+        18,
+        16
+      ],
+      "misses_by_depth": [
+        369,
+        60,
+        21,
+        2
+      ],
+      "rejected_rows": 1700,
+      "switches": 0,
+      "passes": 468,
+      "peak_length": 70,
+      "peak_live_bytes": 26880,
+      "reserved_bytes": 49152,
+      "gain": 1.069581512189179,
+      "eligible": false
+    },
+    {
+      "depth": 8,
+      "branches": 0,
+      "rounds": 472,
+      "tokens": 640,
+      "tokens_s": 1311.9472267271512,
+      "draft_ms": 0.0007525422453477789,
+      "verify_ms": 1.0327739409596257,
+      "alpha": 0.26373626373626374,
+      "accepted": 168,
+      "hits_by_depth": [
+        92,
+        31,
+        15,
+        12,
+        7,
+        4,
+        4,
+        3
+      ],
+      "misses_by_depth": [
+        380,
+        61,
+        16,
+        3,
+        5,
+        3,
+        0,
+        1
+      ],
+      "rejected_rows": 3608,
+      "switches": 0,
+      "passes": 472,
+      "peak_length": 74,
+      "peak_live_bytes": 28416,
+      "reserved_bytes": 49152,
+      "gain": 0.9799286412566651,
+      "eligible": false
+    },
+    {
+      "depth": 1,
+      "branches": 3,
+      "rounds": 437,
+      "tokens": 641,
+      "tokens_s": 1410.660102267499,
+      "draft_ms": 0.0017551480535656487,
+      "verify_ms": 1.0380553772531287,
+      "alpha": 0.4668192219679634,
+      "accepted": 204,
+      "hits_by_depth": [
+        204
+      ],
+      "misses_by_depth": [
+        233
+      ],
+      "rejected_rows": 338,
+      "switches": 105,
+      "passes": 542,
+      "peak_length": 67,
+      "peak_live_bytes": 25728,
+      "reserved_bytes": 49152,
+      "gain": 1.0536599408334801,
+      "eligible": false
+    },
+    {
+      "depth": 2,
+      "branches": 3,
+      "rounds": 408,
+      "tokens": 642,
+      "tokens_s": 1432.7622751408096,
+      "draft_ms": 0.0018794104535653092,
+      "verify_ms": 1.096369363307638,
+      "alpha": 0.39593908629441626,
+      "accepted": 234,
+      "hits_by_depth": [
+        183,
+        51
+      ],
+      "misses_by_depth": [
+        225,
+        132
+      ],
+      "rejected_rows": 786,
+      "switches": 102,
+      "passes": 510,
+      "peak_length": 68,
+      "peak_live_bytes": 26112,
+      "reserved_bytes": 49152,
+      "gain": 1.0701686477321515,
+      "eligible": false
+    },
+    {
+      "depth": 4,
+      "branches": 3,
+      "rounds": 395,
+      "tokens": 643,
+      "tokens_s": 1515.9205837837364,
+      "draft_ms": 0.001857722181048763,
+      "verify_ms": 1.0719769619570314,
+      "alpha": 0.39178515007898895,
+      "accepted": 248,
+      "hits_by_depth": [
+        171,
+        45,
+        22,
+        10
+      ],
+      "misses_by_depth": [
+        224,
+        126,
+        23,
+        12
+      ],
+      "rejected_rows": 1720,
+      "switches": 97,
+      "passes": 492,
+      "peak_length": 70,
+      "peak_live_bytes": 26880,
+      "reserved_bytes": 49152,
+      "gain": 1.132281823275769,
+      "eligible": true
+    },
+    {
+      "depth": 8,
+      "branches": 3,
+      "rounds": 389,
+      "tokens": 643,
+      "tokens_s": 1361.0150668187716,
+      "draft_ms": 0.0019395895419608811,
+      "verify_ms": 1.2125629817367864,
+      "alpha": 0.3974960876369327,
+      "accepted": 254,
+      "hits_by_depth": [
+        167,
+        41,
+        19,
+        8,
+        6,
+        5,
+        4,
+        4
+      ],
+      "misses_by_depth": [
+        222,
+        126,
+        22,
+        11,
+        2,
+        1,
+        1,
+        0
+      ],
+      "rejected_rows": 3642,
+      "switches": 98,
+      "passes": 487,
+      "peak_length": 74,
+      "peak_live_bytes": 28416,
+      "reserved_bytes": 49152,
+      "gain": 1.0165787296831112,
+      "eligible": false
+    }
+  ],
+  "predicted_depth": 2
+}

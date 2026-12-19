@@ -115,7 +115,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-076 | H | WP7 | Ordonnancer les micro-lots avec files bornées et annulation par session, requalifier la classe numérique | §9.3 | FAIT (Codex) — API MixedEngine.forward_batch, classe CPU packed-v1. Attente maximale après calibration 39,70 ms, voir micro-lots.md. · Lots T-338, T-339 |
 | T-077 | H | WP7 | Isoler cache de préfixe et sessions persistantes par identité et modèle, tester expiration et purge | §8.9 | FAIT (Codex) — API PrivateCache sur moteur CPU dédié. Reprise et purge à 600 s vérifiées sur les deux PC. Déploiement distant conditionné à T-064. · Lots T-340, T-341 |
 | T-078 | H | WP7 | Implémenter l’option D sur client qualifié, vérifier tête, tirage et coût face à A | §9.5 | À FAIRE · Lots T-342, T-343 |
-| T-079 | H | WP7 | Vérifier les propositions spéculatives simples et tronquer le KV de tous les étages après rejet | §9.9 | EN COURS (Codex) · Lots T-344, T-345 |
+| T-079 | H | WP7 | Vérifier les propositions spéculatives simples et tronquer le KV de tous les étages après rejet | §9.9 | FAIT (Codex) — API speculation.verify, propositions ponctuelles locales et troncature par étage. Gain 1,14× à profondeur 2 sur CPU dev. · Lots T-344, T-345 |
 | T-080 | H | WP5 | Distinguer santé du lien, agent et tâche par historique, rejouer pertes et faux positifs | §11.1 | FAIT (Codex) — API locale HealthDetector et [simulation reproductible](sante.md), tests de seuils et de récupération. Intégration T-081 · Lots T-346, T-347 |
 | T-081 | H | WP5 | Raccorder détection, miroir et journal au superviseur avec budget et drainage, tester pannes simultanées | §11.3 | FAIT (Codex) — API Supervisor et [cinq essais LAN CPU](supervision-lan.md), arrêt réel du worker, coupure du miroir, rejeu, retard et drainage. Intégration limitée au banc deux PC · Lots T-348, T-349 |
 | T-082 | H | WP9 | Émettre des reçus signés idempotents, vérifier doublons et litiges sans conserver le contenu | §13 | FAIT (Codex) — API Terms et Ledger, [reçu bilatéral, redépôt et recalcul LAN](adr/0021-recus-bilateraux.md), crédits désactivés · Lots T-350, T-351 |
@@ -127,7 +127,7 @@ Lots de travail (WP) : CDC Annexe E.2.
 | T-088 | H | WP7 | Tester un moteur MoE sur partitions déclarées avec oracle mono-hôte, coût de routage et panne d’expert | §17.1 | À FAIRE · Lots T-356, T-357 |
 | T-089 | H | WP7 | Tester un moteur SSM avec état borné, reprise déterministe et refus des états incompatibles | §17.1 | À FAIRE · Lots T-358, T-359 |
 | T-090 | H | WP7 | Comparer paliers et formats KV sur coût et qualité, tester effacement après éviction ou incident | §10 | À FAIRE · Lots T-360, T-361 |
-| T-091 | H | WP7 | Évaluer spéculation en arbre après la variante simple, borner branches et vérifier distribution et rollback | §9.9 | EN COURS (Codex) · Lots T-362, T-363 |
+| T-091 | H | WP7 | Évaluer spéculation en arbre après la variante simple, borner branches et vérifier distribution et rollback | §9.9 | FAIT (Codex) — Arbres bornés et parcours séquentiel avec rollback. Gain 1,13× à profondeur 4 sur CPU dev, voir speculation.md. · Lots T-362, T-363 |
 | T-092 | H | WP9 | Évaluer exécution de confiance, validation d’attestation, expiration et coût, refuser toute promesse non vérifiée | §12 | À FAIRE · Lots T-364, T-365 |
 | T-093 | M | WP0 | Répéter une mise en service privée, seuils d’arrêt et restauration sur un lot pilote | §15 | FAIT — Opus 5.5. [Répétition sur deux PC](lot-pilote.md), modèle CPU de développement, ni mise en service réelle ni recette MVP. Seuils figés avant les régressions (`bench/t093_objectifs.json`). Latence arrêtée à la 6e requête, sortie fausse à la 4e, contrôle sans arrêt. Version autorisée restaurée en 14,0 s et 13,7 s, ITL médian 0,98 et 0,99 fois l’initial. Versions non autorisées ou altérées refusées sur les deux PC. Un seul passage. `src/` inchangé |
 | T-094 | M | WP9 | Répéter retrait de version et de nœud, révocation, purge et contrôle des résidus | §15 | FAIT — Opus 5.5. [Répétition sur deux PC](retrait.md), modèle CPU de développement, ni retrait réel ni matrice de T-051. Résidus et critères figés avant la mesure (`bench/t094_criteres.json`), 23/23 remplis en un passage. Version refusée partout, nœud révoqué refusé à la reconnexion, lien actif coupé en 4,0 ms, témoins de résidus détectés. Un pair sans la nouvelle liste sert encore le nœud révoqué, 24 h au plus. Annonce de capacité et drainage progressif simulés par le banc. `src/` inchangé |
@@ -188,8 +188,8 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-341 | L | WP7 | Tester expiration à la limite du TTL et absence de réutilisation entre identités | T-077 · §8.9 | FAIT (Codex) — T-340 |
 | T-342 | M | WP7 | Mesurer les coûts de tête côté client, octets et parité des tirages A et D | T-078 · §9.5 | À FAIRE — T-041 et client qualifié |
 | T-343 | L | WP7 | Documenter le refus d’une tête absente, incompatible ou hors budget | T-078 · §9.5 | À FAIRE — T-342 |
-| T-344 | M | WP7 | Automatiser les essais de rejet à chaque rang du brouillon avec graines fixées | T-079 · §9.9 | EN COURS (Codex) — Troncature KV validée |
-| T-345 | L | WP7 | Contrôler la longueur KV de chaque étage après rejet total et partiel | T-079 · §9.9 | EN COURS (Codex) — T-344 |
+| T-344 | M | WP7 | Automatiser les essais de rejet à chaque rang du brouillon avec graines fixées | T-079 · §9.9 | FAIT (Codex) — Troncature KV validée |
+| T-345 | L | WP7 | Contrôler la longueur KV de chaque étage après rejet total et partiel | T-079 · §9.9 | FAIT (Codex) — T-344 |
 | T-346 | M | WP5 | Créer des scénarios déterministes de perte, retard et retour à la normale par signal | T-080 · §11.1 | FAIT (Codex) — Horloge simulée |
 | T-347 | L | WP5 | Vérifier les limites temporelles et la séparation des verdicts de santé | T-080 · §11.1 | FAIT (Codex) — T-346 |
 | T-348 | M | WP5 | Injecter perte, réponse tardive et départ planifié dans le superviseur | T-081 · §11.3 | FAIT (Codex) — T-043, T-060 et T-080 |
@@ -206,7 +206,7 @@ et de ses critères propres, y compris les essais physiques éventuels.
 | T-359 | L | WP7 | Tester un état tronqué, une révision incompatible et une position erronée | T-089 · §17.1 | À FAIRE — T-358 |
 | T-360 | M | WP7 | Comparer les paliers KV à budget et modèle constants, inclure coût de restauration | T-090 · §10 | À FAIRE — T-077 |
 | T-361 | L | WP7 | Vérifier que chaque éviction ou échec efface les copies temporaires | T-090 · §10 | À FAIRE — T-360 |
-| T-362 | M | WP7 | Mesurer les branches acceptées, le travail rejeté et les pics KV par profondeur | T-091 · §9.9 | EN COURS (Codex) — T-079 |
-| T-363 | L | WP7 | Tester arbre vide, plafond de branches et retour à la génération simple | T-091 · §9.9 | EN COURS (Codex) — T-362 |
+| T-362 | M | WP7 | Mesurer les branches acceptées, le travail rejeté et les pics KV par profondeur | T-091 · §9.9 | FAIT (Codex) — T-079 |
+| T-363 | L | WP7 | Tester arbre vide, plafond de branches et retour à la génération simple | T-091 · §9.9 | FAIT (Codex) — T-362 |
 | T-364 | M | WP9 | Mesurer le coût et exporter le verdict d’attestation sans identifiant matériel | T-092 · §12 | À FAIRE — Politique d’attestation définie |
 | T-365 | L | WP9 | Tester expiration, racine non reconnue et absence de promesse de confiance après échec | T-092 · §12 | À FAIRE — T-364 |
