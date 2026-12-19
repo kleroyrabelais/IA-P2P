@@ -50,3 +50,5 @@ Les économies à 20 Mbit/s sont calculées sur le volume utile. Aucune mesure
 de TTFT réel, de logits ou de perplexité ne découle de cet essai. T-042 doit
 comparer des données de contrôle indépendantes après T-072. T-073 reste
 conditionnée à une qualité et un gain de bout en bout démontrés.
+
+[Mesures T-042 sur M1](e6-prefill.md) : TTFT à 20 Mbit/s et écarts de qualité.
