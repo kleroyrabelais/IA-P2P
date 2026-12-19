@@ -1,0 +1,22 @@
+{
+  "pc": {
+    "resume_median_us": 1159.2,
+    "recompute_median_us": 2770.3500000000004,
+    "max_abs_error": 0,
+    "identical_argmax": true,
+    "reserved_bytes": 196608,
+    "retained_bytes": 0,
+    "sessions": 0,
+    "purges": 10
+  },
+  "ryzen": {
+    "resume_median_us": 2605.75,
+    "recompute_median_us": 5005.4,
+    "max_abs_error": 0,
+    "identical_argmax": true,
+    "reserved_bytes": 196608,
+    "retained_bytes": 0,
+    "sessions": 0,
+    "purges": 10
+  }
+}
