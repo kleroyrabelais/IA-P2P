@@ -43,7 +43,7 @@ wp.ready["vram"]   # arène : borne, octets chargés, capacité KV, état de la 
 
 | Ressource | Windows | Linux | Limite connue |
 | --- | --- | --- | --- |
-| CPU | Job Object, `JOB_OBJECT_CPU_RATE_CONTROL_ENABLE \| HARD_CAP`, `CpuRate = % × 100`, plus l'affinité du job (`JOB_OBJECT_LIMIT_AFFINITY`) sur `k = ceil(% × cœurs / 100)` processeurs logiques, un par cœur physique d'abord, en partant des cœurs les plus hauts ([ADR-0016](adr/0016-plafond-cpu-windows.md), proposé) | cgroup v2 `cpu.max = ceil(% × cœurs × 100 ms) 100 ms` | Contrôle par conteneur, sans garantie de latence. Windows : le plafond dur seul alterne ≈ 0,3 s à 100 % et ≈ 0,3 s bloqué. L'affinité borne la part instantanée à `k / cœurs`, donc le dépassement reste sous 100 / cœurs points. Les workers confinés d'un même hôte prennent les mêmes cœurs (masques disjoints à attribuer par l'agent, T-055). Au-delà de 64 processeurs logiques : `E_UNSUPPORTED`. |
+| CPU | Job Object, `JOB_OBJECT_CPU_RATE_CONTROL_ENABLE \| HARD_CAP`, `CpuRate = % × 100`, plus l'affinité du job (`JOB_OBJECT_LIMIT_AFFINITY`) sur `k = ceil(% × cœurs / 100)` processeurs logiques, un par cœur physique d'abord, en partant des cœurs les plus hauts ([ADR-0016](adr/0016-plafond-cpu-windows.md), proposé) | cgroup v2 `cpu.max = ceil(% × cœurs × 100 ms) 100 ms` | Contrôle par conteneur, sans garantie de latence. Windows : le plafond dur seul alterne ≈ 0,3 s à 100 % et ≈ 0,3 s bloqué. L'affinité borne la part instantanée à `k / cœurs`, donc le dépassement reste sous 100 / cœurs points. Lancés par `launch_worker`, les workers confinés d'un même hôte prennent les mêmes cœurs ; l'[agent Rust](#agent-rust-t-055) leur attribue des masques disjoints. Au-delà de 64 processeurs logiques : `E_UNSUPPORTED`. |
 | RAM | Job Object, `JOB_OBJECT_LIMIT_JOB_MEMORY` (mémoire engagée du job) | `memory.max`, `memory.swap.max = 0`, `memory.oom.group = 1` | Windows : l'allocation échoue (`MemoryError`), le processus n'est pas tué. Le pic du job dépasse légèrement le plafond (≈ 1,5 %, charges hors commit). Sous WDDM, la VRAM allouée par le processus est imputée 1:1 au commit du job (mesuré : pente 1,002), plus ≈ 0,58 Go de contexte CUDA : `ram_bytes` borne donc RAM + VRAM et doit être dimensionné en conséquence. Linux : le worker est tué en premier (OOM du cgroup) ; `memory.high` n'est pas utilisé ; le cache de pages du cgroup est compté. |
 | VRAM | Arène par worker CUDA (`VramArena`) : validation avant les poids, borne de l'allocateur (`set_per_process_memory_fraction`), baux KV d'admission (`VramGuard`, `host_budget` avec réserve d'affichage), sonde de pression à 1 s | Idem | Aucun quota matériel par processus sur GPU grand public. Le contexte CUDA et le workspace cuBLAS échappent à la borne de l'allocateur. Sous WDDM, la VRAM par PID est souvent `[N/A]` : la part propre est alors estimée par les baux, et l'état le déclare (`own_source = "leases"`). |
 | Arrêt | Drainage du worker, puis `TerminateJobObject` ; `KILL_ON_JOB_CLOSE` si le parent meurt | Drainage, puis `cgroup.kill` | Aucune durée de libération n'est garantie (§5.3) : on publie la distribution mesurée. |
@@ -319,9 +319,6 @@ Lecture :
 - **Autres versions de Windows** : non mesurées.
 - **macOS** : hors périmètre CUDA.
 - **Quotas réseau et température** (§16.5-6) : hors du libellé de T-046.
-- **Agent Rust** (`agent/`) : les quotas sont implémentés dans le cœur Python de référence, qui lance
-  réellement les workers. Le portage Rust reste à faire (T-055). `cargo` est absent du premier banc.
-  Sur le second, Smart App Control bloque les exécutables que cargo compile.
 
 ## Reproduire
 
@@ -343,6 +340,69 @@ systemd-run --user --scope -p Delegate=yes python3 bench/t046_quota_recette.py  
 Sous WSL, quand git n'est pas disponible, le commit mesuré se passe par
 `P2P_GIT_COMMIT=<sha>` (avec `-E P2P_GIT_COMMIT=<sha>` pour `systemd-run`). Les tests cgroup réels
 sont ignorés sans cgroup délégué. Les tests CUDA exigent `P2P_GPU_TESTS=1`.
+
+## Agent Rust (T-055)
+
+`p2pinfer-agent supervise` applique les mêmes plafonds CPU et RAM et le même arrêt en quatre étapes
+que `p2pinfer.host_quota`, sans changer le worker ni son protocole. Commandes et réponses :
+[agent/README.md](../agent/README.md). Les conversions (`CpuRate`, `cpu.max`, masques, bornes, codes de
+refus) sont vérifiées des deux côtés sur `tests/data/agent_quota_vectors.json`. Un seul écart connu : un
+nombre d'octets entier hors de 64 bits, ou écrit `-0`, est refusé en `E_MALFORMED` au lieu de `E_LIMIT`.
+
+**Processeurs disjoints (Windows).** L'agent tient le registre des processeurs logiques occupés et
+donne à chaque worker `k = ceil(% × cœurs / 100)` processeurs libres. Il prend un processeur par cœur
+physique avant les jumeaux SMT, d'abord dans les cœurs qu'aucun autre worker n'utilise, puis en partant
+des cœurs les plus hauts. Seul sur l'hôte, un worker reçoit donc le même masque qu'en Python. Les
+processeurs ne sont rendus que lorsque le job ne compte plus aucun processus. Conséquences :
+
+- Faute de `k` processeurs libres, le lancement est refusé (`E_NO_CAPACITY`). La somme des plafonds ne
+  suffit pas à prévoir ce refus : trois workers à 30 % sur 8 processeurs en demandent 9.
+- Un worker sans plafond CPU et un worker confiné s'excluent. Plusieurs workers sans plafond
+  peuvent coexister.
+- Un plafond qui couvre tous les processeurs (100 %, ou 99 % sur 8) réserve la machine entière.
+- Un verrou nommé refuse un second agent sur le même hôte (`E_INVALID_STATE`). Les workers lancés
+  directement par `launch_worker` ignorent ce registre.
+
+Sous Linux, `cpu.max` borne chaque worker sans lui réserver de processeurs. L'agent n'y tient donc pas
+de registre et ne limite pas la somme des plafonds.
+
+**Conteneur systématique.** Même sans quota, un worker tourne dans un job ou un cgroup, pour que l'arrêt
+atteigne ses descendants. Sous Linux, l'agent exige donc toujours un cgroup délégué.
+
+**Mort de l'agent.** Sous Windows, la fermeture du job détruit tout. L'agent se place aussi lui-même
+dans un job : tué entre la création d'un worker et son rattachement, il ne laisse pas de processus
+suspendu hors job. Cette fenêtre dure des secondes quand un antivirus analyse un exécutable neuf ; sans
+ce job, 6 essais sur 6 laissaient un orphelin, et 0 sur 6 avec (`launch_worker` garde cette fenêtre).
+Le noyau Linux n'offre pas d'équivalent : un processus gardien, lancé par l'agent, détruit les cgroups
+de workers et leurs sous-cgroups quand l'agent disparaît. Il les tue tous avant d'en supprimer un seul.
+Si le gardien est tué en premier, seul un worker qui lit son entrée standard s'arrête.
+
+**Arrêt.** Chaque worker a son fil dans l'agent. Un worker figé est détruit au bout de son délai de
+drainage (30 s par défaut, 5 s quand l'entrée standard de l'agent se ferme) sans retarder les autres.
+L'étape 4 a toujours lieu et n'est réussie que si le conteneur est constaté vide en moins de 10 s.
+Sinon `released` vaut `false`, les processeurs restent réservés et `stop` peut être renvoyé. Si l'arrêt
+général dépasse tous ces délais, l'agent se termine de force, ce qui détruit les conteneurs. Cela vaut aussi
+pour un client qui ne lit plus les réponses : la fin de l'entrée standard et `shutdown` restent vus. Tant que
+ce client bloque l'agent, les commandes au-delà de 64 en attente sont jetées après 2 s, puis leur nombre est
+rendu par un refus `E_BACKPRESSURE`. `complete` est plus strict qu'en Python : il exige aussi que le worker
+déclare son propre drainage complet, avec 0 session et 0 octet de KV.
+
+**VRAM.** L'agent contrôle le plancher RAM de Windows puis transmet `--vram-bytes` ; l'arène et sa sonde
+restent dans le worker. Ce chemin n'a pas été essayé sur GPU avec l'agent.
+
+Ce confinement borne des ressources. Il n'isole pas un worker hostile : sous Linux, un processus du
+même utilisateur peut quitter son cgroup. `stop` tue alors encore le worker lui-même, mais pas les
+descendants qui ont quitté le cgroup ; et à la mort brutale de l'agent, le gardien n'atteint aucun processus
+échappé. Les autres OS sont refusés (`E_UNSUPPORTED`).
+
+Recette : `bench/t055_agent_quota.py`, critères de T-046 fixés avant la mesure, une à deux minutes par
+OS. Sous WSL2, où torch est absent, elle emploie un faux worker qui parle le même protocole, et ne vaut
+pas recette d'un Linux natif. Le banc refuse un binaire plus ancien que les sources de l'agent.
+
+```sh
+py bench/t055_agent_quota.py --out bench/results/t055_agent_quota_windows11.json
+systemd-run --user --scope -p Delegate=yes python3 bench/t055_agent_quota.py --out bench/results/t055_agent_quota_wsl2.json
+```
 
 ## T-065 · Trafic et température
 

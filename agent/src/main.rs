@@ -1,5 +1,17 @@
+#[cfg(target_os = "linux")]
+mod cgroup;
+#[cfg(windows)]
+mod job;
+#[cfg(any(windows, target_os = "linux"))]
+mod quota;
+#[cfg(any(windows, target_os = "linux"))]
+mod stop;
+#[cfg(any(windows, target_os = "linux"))]
+mod supervise;
+
 use serde_json::{json, Value};
 use std::io::{self, Write};
+use std::process::ExitCode;
 use sysinfo::{System, MINIMUM_CPU_UPDATE_INTERVAL};
 
 #[cfg(feature = "nvml")]
@@ -64,7 +76,40 @@ fn inventory() -> io::Result<Value> {
     }))
 }
 
-fn main() -> io::Result<()> {
+#[cfg(any(windows, target_os = "linux"))]
+fn supervise() -> ExitCode {
+    match supervise::superviser() {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(e) => refuse(e.code, &e.message),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn supervise() -> ExitCode {
+    refuse("E_UNSUPPORTED", "confinement non pris en charge sur cet OS")
+}
+
+fn refuse(code: &str, message: &str) -> ExitCode {
+    println!("{}", json!({"event": "error", "id": null, "code": code, "message": message}));
+    ExitCode::from(2)
+}
+
+/// Sans argument : inventaire. `supervise` : lancement de workers sous quotas (voir `README.md`).
+fn main() -> io::Result<ExitCode> {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [] => print_inventory().map(|()| ExitCode::SUCCESS),
+        [mode] if mode == "supervise" => Ok(supervise()),
+        #[cfg(target_os = "linux")] // processus gardien, lancé par `supervise` seulement
+        [mode, racine, prefixe] if mode == "garde" => {
+            cgroup::garder(racine.as_ref(), &prefixe.to_string_lossy()).map(|()| ExitCode::SUCCESS)
+        }
+        _ => Ok(refuse("E_MALFORMED", "usage : p2pinfer-agent [supervise]")),
+    }
+}
+
+fn print_inventory() -> io::Result<()> {
     let report = inventory()?;
     let mut output = io::stdout().lock();
     serde_json::to_writer(&mut output, &report)?;
