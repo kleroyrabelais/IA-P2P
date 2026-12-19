@@ -399,6 +399,23 @@ Recette : `bench/t055_agent_quota.py`, critères de T-046 fixés avant la mesure
 OS. Sous WSL2, où torch est absent, elle emploie un faux worker qui parle le même protocole, et ne vaut
 pas recette d'un Linux natif. Le banc refuse un binaire plus ancien que les sources de l'agent.
 
+Passage du 19 décembre 2026, commit `395a8c9`, Ryzen 7 9800X3D, 16 processeurs logiques. Rapports
+[Windows 11](../bench/results/t055_agent_quota_windows11.json) et [WSL2](../bench/results/t055_agent_quota_wsl2.json),
+six scénarios réussis sur chaque OS.
+
+| Mesure | Windows 11, vrai worker | WSL2, faux worker |
+| --- | --- | --- |
+| Part CPU médiane sur 2 s, plafond 25 % (5 essais) | 24,6 % | 25,2 % |
+| Part CPU médiane sur 2 s, plafond 50 % (5 essais) | 49,6 % | 50,2 % |
+| Deux workers simultanés à 25 % (3 essais) | 24,8 % et 24,7 %, masques `0x5500` et `0x55` | 25,3 % et 25,1 % |
+| Dépassement RAM (5 essais) | `MemoryError`, worker vivant, pic à +0,25 % | worker tué par l'OOM du cgroup, pic au plafond |
+| Arrêt local sous charge (5 essais) | 79 ms en médiane, 80 ms au plus, KV à 0 | 1,5 ms, sans KV ni calcul réels |
+| Agent tué sous charge (3 essais) | 0 orphelin | 0 orphelin |
+
+La machine Windows était chargée à 24 % juste avant ce passage : ce n'est pas une mesure au repos. Le palier
+d'allocation RAM de 64 Mio, celui de T-046, a été repris après un premier essai à 256 Mio dont le pic
+atteignait 4,9 % au-dessus du plafond, pour un seuil de 5 %.
+
 ```sh
 py bench/t055_agent_quota.py --out bench/results/t055_agent_quota_windows11.json
 systemd-run --user --scope -p Delegate=yes python3 bench/t055_agent_quota.py --out bench/results/t055_agent_quota_wsl2.json
